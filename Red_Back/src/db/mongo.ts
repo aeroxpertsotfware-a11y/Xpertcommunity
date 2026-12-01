@@ -51,6 +51,14 @@ async function initializeMongo() {
         { status: 1, role: 1, updatedAt: -1 },
         { name: 'career_application_status_role' },
       ),
+      db.collection('password_reset_codes').createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0, name: 'expire_password_reset_codes' },
+      ),
+      db.collection('password_reset_codes').createIndex(
+        { email: 1, createdAt: -1 },
+        { name: 'password_reset_email_created' },
+      ),
     ]);
   } catch (error) {
     if ((error as { code?: number }).code !== 8000) throw error;

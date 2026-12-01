@@ -3,6 +3,14 @@ import { env } from '../config/env.js';
 
 const router = Router();
 const cache = new Map<string, { expiresAt: number; payload: unknown }>();
+type GeomagneticSnapshot = {
+  kp: number;
+  aIndex: number | null;
+  stationCount: number | null;
+  observedAt: string | null;
+  source: string;
+};
+let lastGeomagnetic: GeomagneticSnapshot | null = null;
 
 function coordinate(value: unknown, min: number, max: number) {
   const parsed = Number(value);
@@ -30,30 +38,52 @@ async function googleWeather(path: string, latitude: number, longitude: number) 
 }
 
 async function spaceWeather() {
-  try {
-    const response = await fetch(
-      'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json',
-      { signal: AbortSignal.timeout(8_000) },
-    );
-    if (!response.ok) return null;
-    const records = (await response.json()) as Array<{
-      time_tag?: string;
-      Kp?: number;
-      a_running?: number;
-      station_count?: number;
-    }>;
-    const latest = records.at(-1);
-    if (!latest || typeof latest.Kp !== 'number') return null;
-    return {
-      kp: latest.Kp,
-      aIndex: latest.a_running ?? null,
-      stationCount: latest.station_count ?? null,
-      observedAt: latest.time_tag ?? null,
-      source: 'NOAA SWPC',
-    };
-  } catch {
-    return null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(
+        'https://services.swpc.noaa.gov/products/noaa-planetary-k-index.json',
+        { signal: AbortSignal.timeout(8_000) },
+      );
+      if (!response.ok) throw new Error('NOAA no disponible');
+      const records = await response.json() as unknown[];
+      const latest = records.at(-1);
+      let time: unknown;
+      let kpValue: unknown;
+      let aValue: unknown;
+      let stationsValue: unknown;
+      if (Array.isArray(latest)) {
+        const headers = Array.isArray(records[0]) ? records[0].map(String) : [];
+        const field = (name: string) => latest[headers.indexOf(name)];
+        time = field('time_tag');
+        kpValue = field('Kp');
+        aValue = field('a_running');
+        stationsValue = field('station_count');
+      } else if (latest && typeof latest === 'object') {
+        const row = latest as Record<string, unknown>;
+        time = row.time_tag;
+        kpValue = row.Kp ?? row.kp;
+        aValue = row.a_running;
+        stationsValue = row.station_count;
+      }
+      const kp = Number(kpValue);
+      if (!Number.isFinite(kp)) throw new Error('Dato Kp inválido');
+      const aIndex = Number(aValue);
+      const stationCount = Number(stationsValue);
+      lastGeomagnetic = {
+        kp,
+        aIndex: Number.isFinite(aIndex) ? aIndex : null,
+        stationCount: Number.isFinite(stationCount) ? stationCount : null,
+        observedAt: time ? String(time) : null,
+        source: 'NOAA SWPC',
+      };
+      return lastGeomagnetic;
+    } catch {
+      if (attempt == 0) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
   }
+  return lastGeomagnetic;
 }
 
 async function locationName(latitude: number, longitude: number) {
@@ -128,7 +158,10 @@ router.get('/', async (request, response, next) => {
       locationLabel,
       fetchedAt: new Date().toISOString(),
     };
-    cache.set(cacheKey, { expiresAt: Date.now() + 5 * 60_000, payload });
+    cache.set(cacheKey, {
+      expiresAt: Date.now() + (geomagnetic ? 5 * 60_000 : 20_000),
+      payload,
+    });
     response.json(payload);
   } catch (error) {
     next(error);
