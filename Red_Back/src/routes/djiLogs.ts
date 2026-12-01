@@ -40,8 +40,23 @@ djiLogsRouter.use(requireFirebaseUser);
 djiLogsRouter.get('/status', async (request, response, next) => {
   try {
     const db = await connectMongo();
-    const connection = await db.collection('pilot_dji_connections').findOne({ ownerId: request.firebaseUserId! });
-    response.json({ connected: Boolean(connection?.sessionToken), account: connection?.account ?? '', lastSyncAt: connection?.lastSyncAt ?? null, syncing: Boolean(connection?.syncing), syncId: connection?.syncId ?? '', stage: connection?.syncStage ?? '', error: connection?.lastError ?? '' });
+    const connections = db.collection('pilot_dji_connections');
+    const connection = await connections.findOne({ ownerId: request.firebaseUserId! });
+    const syncStartedAt = connection?.syncStartedAt
+      ? new Date(connection.syncStartedAt).getTime()
+      : 0;
+    const syncing = Boolean(connection?.syncing)
+      && Date.now() - syncStartedAt < 15 * 60_000;
+    if (connection?.syncing && !syncing) {
+      await connections.updateOne(
+        { ownerId: request.firebaseUserId! },
+        {
+          $set: { syncing: false },
+          $unset: { syncStartedAt: '', syncId: '', syncStage: '' },
+        },
+      );
+    }
+    response.json({ connected: Boolean(connection?.sessionToken), account: connection?.account ?? '', lastSyncAt: connection?.lastSyncAt ?? null, syncing, syncId: syncing ? connection?.syncId ?? '' : '', stage: syncing ? connection?.syncStage ?? '' : '', error: connection?.lastError ?? '' });
   } catch (error) { next(error); }
 });
 
@@ -133,6 +148,12 @@ djiLogsRouter.post('/sync', async (request, response, next) => {
           { ownerId, id: storedFlight.id },
           { $set: { ...flight, djiAccount, name: flight.filename, aircraftId: flight.aircraftSerial || 'dji' } },
         );
+      }
+      if (
+        storedFlight?.parserVersion === 5
+        && (storedFlight.metadataSource === 'flight_log' || storedFlight.metadataSource === 'unsupported')
+      ) {
+        continue;
       }
       if (storedFlight?.fileId) {
         if (storedFlight.metadataSource !== 'flight_log' || storedFlight.parserVersion !== 5) {
@@ -238,10 +259,23 @@ djiLogsRouter.post('/sync', async (request, response, next) => {
 djiLogsRouter.get('/flights', async (request, response, next) => {
   try {
     const db = await connectMongo();
-    const connection = await db.collection('pilot_dji_connections').findOne({ ownerId: request.firebaseUserId! });
-    const djiAccount = String(connection?.accountKey ?? connection?.account ?? '').trim().toLowerCase();
-    if (!connection?.sessionToken || !djiAccount) return void response.json({ flights: [] });
-    const rows = await db.collection('pilot_flight_logs').find({ ownerId: request.firebaseUserId!, source: 'dji_cloud', djiAccount }).sort({ flownAt: -1, addedAt: -1 }).limit(500).toArray();
-    response.json({ flights: rows.map(({ _id, ownerId, fileId, raw, ...row }) => row) });
+    const rows = await db.collection('pilot_flight_logs')
+      .find(
+        { ownerId: request.firebaseUserId!, source: 'dji_cloud' },
+        { projection: { raw: 0, fileId: 0 } },
+      )
+      .sort({ flownAt: -1, addedAt: -1 })
+      .limit(500)
+      .toArray();
+    response.json({
+      flights: rows.map(({ _id, ownerId, route, ...row }) => {
+        const points = Array.isArray(route) ? route : [];
+        const step = Math.max(1, Math.ceil(points.length / 250));
+        return {
+          ...row,
+          route: step === 1 ? points : points.filter((_, index) => index % step === 0),
+        };
+      }),
+    });
   } catch (error) { next(error); }
 });
