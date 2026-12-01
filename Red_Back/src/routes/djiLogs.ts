@@ -259,9 +259,23 @@ djiLogsRouter.post('/sync', async (request, response, next) => {
 djiLogsRouter.get('/flights', async (request, response, next) => {
   try {
     const db = await connectMongo();
+    const connection = await db.collection('pilot_dji_connections').findOne({
+      ownerId: request.firebaseUserId!,
+    });
+    const djiAccount = String(connection?.accountKey ?? connection?.account ?? '')
+      .trim()
+      .toLowerCase();
+    if (!connection?.sessionToken || !djiAccount) {
+      response.json({ flights: [] });
+      return;
+    }
     const rows = await db.collection('pilot_flight_logs')
       .find(
-        { ownerId: request.firebaseUserId!, source: 'dji_cloud' },
+        {
+          ownerId: request.firebaseUserId!,
+          source: 'dji_cloud',
+          djiAccount,
+        },
         { projection: { raw: 0, fileId: 0 } },
       )
       .sort({ flownAt: -1, addedAt: -1 })
