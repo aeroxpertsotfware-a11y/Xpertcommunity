@@ -1,14 +1,18 @@
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { closeMongo, connectMongo } from './db/mongo.js';
+import { processRenewals } from './services/wompi.js';
 
 async function main() {
   await connectMongo();
   const server = createApp().listen(env.port, () => {
     console.log(`API escuchando en el puerto ${env.port}`);
   });
+  const renewals = setInterval(() => void processRenewals(), 6 * 60 * 60 * 1000);
+  void processRenewals();
 
   const shutdown = () => {
+    clearInterval(renewals);
     server.close(() => {
       void closeMongo().finally(() => process.exit(0));
     });

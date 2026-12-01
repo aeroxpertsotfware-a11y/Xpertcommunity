@@ -59,6 +59,18 @@ async function initializeMongo() {
         { email: 1 },
         { unique: true, name: 'unique_user_account_email' },
       ),
+      db.collection('subscriptions').createIndex(
+        { userId: 1 },
+        { unique: true, name: 'unique_subscription_user' },
+      ),
+      db.collection('subscription_payments').createIndex(
+        { reference: 1 },
+        { unique: true, name: 'unique_subscription_payment_reference' },
+      ),
+      db.collection('billing_checkout_sessions').createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0, name: 'expire_billing_checkout_sessions' },
+      ),
       db.collection('user_accounts').createIndex(
         { userId: 1 },
         { unique: true, name: 'unique_user_account_id' },
