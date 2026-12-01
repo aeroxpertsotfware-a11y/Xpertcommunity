@@ -130,7 +130,9 @@ function paginationFinished(payload: unknown, batchSize: number, page: number, t
       if (Number.isFinite(value) && value >= 0) return total >= value;
     }
   }
-  return batchSize < 99;
+  // DJI puede imponer un tamaÃ±o de pÃ¡gina menor al solicitado. Sin metadatos
+  // de paginaciÃ³n, solo una pÃ¡gina vacÃ­a demuestra que terminÃ³ el inventario.
+  return batchSize === 0;
 }
 
 export async function validateDjiSession(token: string) {

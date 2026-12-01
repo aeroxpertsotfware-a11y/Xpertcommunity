@@ -69,7 +69,17 @@ djiLogsRouter.post('/connect', async (request, response, next) => {
     await validateDjiSession(token);
     await db.collection('pilot_dji_connections').updateOne({ ownerId: request.firebaseUserId! }, { $set: { account, accountKey, sessionToken: seal(token), connectedAt: new Date(), lastError: '', syncing: false }, $unset: { challengeId: '', challengeAt: '', syncStartedAt: '' } });
     response.json({ connected: true, account });
-  } catch (error) { next(error); }
+  } catch (error) {
+    const message = error instanceof Error
+      ? error.message
+      : 'No fue posible conectar con DJI';
+    const status = /CAPTCHA|cÃ³digo|credenciales|rechazÃ³/i.test(message)
+      ? 400
+      : /limitÃ³ temporalmente/i.test(message)
+        ? 429
+        : 502;
+    response.status(status).json({ message });
+  }
 });
 
 djiLogsRouter.post('/disconnect', async (request, response, next) => {
@@ -120,7 +130,7 @@ djiLogsRouter.post('/sync', async (request, response, next) => {
     for (const item of remote) {
       const active = await connections.findOne({ ownerId }, { projection: { syncId: 1, syncing: 1 } });
       if (!active?.syncing || active.syncId !== syncId) {
-        return void response.status(409).json({ message: 'La sincronización fue detenida' });
+        return;
       }
       const flight = flattenFlight(item);
       const storedFlight = storedByExternalId.get(flight.externalId);
