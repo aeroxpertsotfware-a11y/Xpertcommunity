@@ -144,25 +144,31 @@ djiLogsRouter.post('/sync', async (request, response, next) => {
       const flight = flattenFlight(item);
       const storedFlight = storedByExternalId.get(flight.externalId);
       if (storedFlight) {
+        const alreadyParsed = storedFlight.parserVersion === 7
+          && (storedFlight.metadataSource === 'flight_log' || storedFlight.metadataSource === 'unsupported');
         await logs.updateOne(
           { ownerId, id: storedFlight.id },
-          { $set: { ...flight, djiAccount, name: flight.filename, aircraftId: flight.aircraftSerial || 'dji' } },
+          {
+            $set: alreadyParsed
+              ? { djiAccount, name: flight.filename, filename: flight.filename, externalId: flight.externalId }
+              : { ...flight, djiAccount, name: flight.filename, aircraftId: flight.aircraftSerial || 'dji' },
+          },
         );
       }
       if (
-        storedFlight?.parserVersion === 5
+        storedFlight?.parserVersion === 7
         && (storedFlight.metadataSource === 'flight_log' || storedFlight.metadataSource === 'unsupported')
       ) {
         continue;
       }
       if (storedFlight?.fileId) {
-        if (storedFlight.metadataSource !== 'flight_log' || storedFlight.parserVersion !== 5) {
+        if (storedFlight.metadataSource !== 'flight_log' || storedFlight.parserVersion !== 7) {
           const storedBuffer = await readStoredLog(bucket, storedFlight.fileId);
           const parsed = await parseDjiFlightLog(storedBuffer);
           if (parsed) {
             await logs.updateOne(
               { ownerId, id: storedFlight.id },
-              { $set: { ...parsed, metadataSource: 'flight_log', metadataValid: true, parserVersion: 5, ...(parsed.aircraftSerial ? { aircraftId: parsed.aircraftSerial } : {}) }, $unset: { decodeError: '' } },
+              { $set: { ...parsed, metadataSource: 'flight_log', metadataValid: true, parserVersion: 7, ...(parsed.aircraftSerial ? { aircraftId: parsed.aircraftSerial } : {}) }, $unset: { decodeError: '' } },
             );
           } else {
             await logs.updateOne(
@@ -171,7 +177,7 @@ djiLogsRouter.post('/sync', async (request, response, next) => {
                 $set: {
                   metadataSource: 'unsupported',
                   metadataValid: false,
-                  parserVersion: 5,
+                  parserVersion: 7,
                   decodeError: 'El FlightRecord requiere un decodificador DJI compatible',
                   aircraftModel: flight.aircraftModel,
                   aircraftSerial: flight.aircraftSerial,
@@ -215,7 +221,7 @@ djiLogsRouter.post('/sync', async (request, response, next) => {
               downloadedAt: new Date(),
               metadataSource: parsed ? 'flight_log' : 'unsupported',
               metadataValid: Boolean(parsed),
-              parserVersion: 5,
+              parserVersion: 7,
               ...(!parsed ? { decodeError: 'El FlightRecord requiere un decodificador DJI compatible' } : {}),
               ...(parsed ?? {}),
               ...(parsed?.aircraftSerial ? { aircraftId: parsed.aircraftSerial } : {}),

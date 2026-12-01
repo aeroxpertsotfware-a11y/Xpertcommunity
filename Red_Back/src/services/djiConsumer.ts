@@ -280,6 +280,8 @@ export function flattenFlight(item: Record<string, unknown>) {
     distanceM: number('total_distance', 'totalDistance', 'distance'),
     maxAltitudeM: number('max_height', 'maxHeight', 'max_altitude', 'maxAltitude'),
     maxSpeedMps: number('max_speed', 'maxSpeed'),
+    batteryPercent: number('battery_percent', 'batteryPercent', 'battery'),
+    satellites: number('satellites', 'satellite_count', 'gpsNum', 'gps_num'),
     aircraftSerial: identity(pick(
       'aircraft_sn', 'aircraftSn', 'aircraft_serial', 'aircraftSerial',
       'drone_sn', 'droneSn', 'device_sn', 'deviceSn', 'sn',

@@ -108,6 +108,10 @@ hangarRouter.get('/', async (request, response, next) => {
       logsByAircraft.set(key, list);
       if (log.source === 'dji_cloud') {
         const current = syncedAircraft.get(key);
+        const verifiedDuration = log.metadataSource === 'flight_log'
+          && log.metadataValid === true
+          ? Math.max(0, Number(log.durationSec) || 0)
+          : 0;
         syncedAircraft.set(key, {
           id: key,
           name: aircraftModel || current?.name || 'Aeronave DJI',
@@ -115,7 +119,7 @@ hangarRouter.get('/', async (request, response, next) => {
           model: aircraftModel || current?.model || 'Modelo no identificado',
           serialNumber: serialNumber || current?.serialNumber || '',
           status: 'Conectado',
-          flightHours: (current?.flightHours ?? 0) + Math.max(0, Number(log.durationSec) || 0) / 3600,
+          flightHours: (current?.flightHours ?? 0) + verifiedDuration / 3600,
           flights: (current?.flights ?? 0) + 1,
           automatic: true,
         });

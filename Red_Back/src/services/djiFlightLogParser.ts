@@ -55,6 +55,8 @@ export type ParsedDjiFlightLog = {
   maxSpeedMps?: number;
   aircraftModel?: string;
   aircraftSerial?: string;
+  batteryPercent?: number;
+  satellites?: number;
   flownAt?: string;
   route?: Array<{ lat: number; lon: number; alt?: number }>;
 };
@@ -101,6 +103,10 @@ function parseLegacyDjiFlightLog(buffer: Buffer): ParsedDjiFlightLog | null {
   });
   parser.on('RECOVER', readIdentity);
   parser.on('OSD', (record) => {
+    const battery = bounded(call(record, 'getBattery'), 0, 100);
+    const satellites = bounded(call(record, 'getGpsNum'), 0, 100);
+    if (battery != null) result.batteryPercent = Math.round(battery);
+    if (satellites != null) result.satellites = Math.round(satellites);
     const lat = coordinate(call(record, 'getLatitude'));
     const lon = coordinate(call(record, 'getLongitude'));
     const alt = bounded(call(record, 'getHeight'), -1000, 20_000);
@@ -142,7 +148,7 @@ export async function parseDjiFlightLog(buffer: Buffer): Promise<ParsedDjiFlight
     const serial = identity(details.aircraftSn, true);
     if (model && model !== 'None') result.aircraftModel = model;
     if (serial) result.aircraftSerial = serial;
-    const duration = bounded(details.totalTime, 0, 24 * 3600);
+    const duration = bounded(durationSeconds(details.totalTime), 0, 24 * 3600);
     const distance = bounded(details.totalDistance, 0, 2_000_000);
     const altitude = bounded(details.maxHeight, -1000, 20_000);
     const speed = bounded(details.maxHorizontalSpeed, 0, 200);
@@ -160,6 +166,14 @@ export async function parseDjiFlightLog(buffer: Buffer): Promise<ParsedDjiFlight
       frames = parser.frames();
     }
     if (frames) {
+      const batteries = frames
+        .map((frame) => bounded(frame.battery.chargeLevel, 0, 100))
+        .filter((value): value is number => value != null);
+      const satellites = frames
+        .map((frame) => bounded(frame.osd.gpsNum, 0, 100))
+        .filter((value): value is number => value != null);
+      if (batteries.length) result.batteryPercent = Math.round(batteries.at(-1)!);
+      if (satellites.length) result.satellites = Math.round(satellites.at(-1)!);
       const route = frames.map((frame) => ({
         lat: frame.osd.latitude,
         lon: frame.osd.longitude,
