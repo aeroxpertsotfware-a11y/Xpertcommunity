@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:phosphor_icons/phosphor_icons.dart';
 import 'package:solar_icons_flutter/solar_icons_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1387,25 +1388,72 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
   Future<void> _uploadImage(String type) async {
     final file = await FilePicker.pickFile(type: FileType.image);
     if (file == null || _uid == null) return;
+    final length = await file.length();
+    if (length == null || length > 10 * 1024 * 1024) {
+      AppFeedback.show('La imagen no puede superar 10 MB.',
+          kind: FeedbackKind.warning);
+      return;
+    }
     setState(() => _uploading = type);
     try {
+      final extension = (file.extension ?? 'jpg').toLowerCase();
+      final mimeTypes = {
+        'jpg': MediaType('image', 'jpeg'),
+        'jpeg': MediaType('image', 'jpeg'),
+        'png': MediaType('image', 'png'),
+        'webp': MediaType('image', 'webp'),
+        'heic': MediaType('image', 'heic'),
+        'heif': MediaType('image', 'heif'),
+      };
+      final contentType = mimeTypes[extension];
+      if (contentType == null) {
+        AppFeedback.show(
+          'Selecciona una imagen JPG, PNG, WEBP, HEIC o HEIF.',
+          kind: FeedbackKind.warning,
+        );
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      final token = await AppSession.instance.currentUser?.getIdToken();
       final request = http.MultipartRequest(
         'POST',
         Uri.parse('$_api/api/profiles/$_uid/images/$type'),
       );
+      if (token != null && token.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $token';
+      }
       request.files.add(http.MultipartFile.fromBytes(
         'image',
-        await file.readAsBytes(),
+        bytes,
         filename: file.name,
+        contentType: contentType,
       ));
-      final response = await request.send();
-      if (response.statusCode != 200) throw Exception();
+      final response =
+          await request.send().timeout(const Duration(seconds: 60));
+      if (response.statusCode != 201) {
+        final body = await response.stream.bytesToString();
+        var message = 'No fue posible cargar la fotografía.';
+        try {
+          final decoded = jsonDecode(body) as Map<String, dynamic>;
+          message = decoded['message']?.toString() ?? message;
+        } catch (_) {}
+        throw Exception(message);
+      }
+      if (mounted) {
+        setState(() {
+          if (type == 'avatar') {
+            _avatar = bytes;
+          } else {
+            _cover = bytes;
+          }
+        });
+      }
       await _load();
       AppFeedback.success(type == 'cover'
           ? 'Portada actualizada.'
           : 'Foto profesional actualizada.');
-    } catch (_) {
-      AppFeedback.error('No fue posible cargar la fotografía.');
+    } catch (error) {
+      AppFeedback.error(error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _uploading = null);
     }
@@ -1808,16 +1856,15 @@ class _ProfileHero extends StatelessWidget {
               child: Container(
                 height: 140,
                 decoration: BoxDecoration(
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(22),
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFFCFD6D6), Color(0xFF9FAEAF)],
+                  image: DecorationImage(
+                    image: cover == null
+                        ? const AssetImage('assets/images/Perfil AeroXpert.png')
+                        : MemoryImage(cover!),
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
                   ),
-                  image: cover == null
-                      ? null
-                      : DecorationImage(
-                          image: MemoryImage(cover!), fit: BoxFit.cover),
                 ),
               ),
             ),
