@@ -48,6 +48,8 @@ const safeProjection = {
 
 const defaultProfile = (userId: string) => ({
   userId,
+  email: '',
+  phone: '',
   name: 'Juan Serna',
   username: 'juan.piloto',
   bio: 'Piloto UAS | Fotografía aérea y operaciones especializadas',
@@ -327,6 +329,8 @@ router.put('/:userId', async (request, response, next) => {
     const flightHours = Number(body.flightHours);
     const update = {
       name: text('name', 80),
+      email: text('email', 160).toLowerCase(),
+      phone: text('phone', 30),
       username: text('username', 40).replace(/^@/, ''),
       bio: text('bio', 220),
       location: text('location', 80),
