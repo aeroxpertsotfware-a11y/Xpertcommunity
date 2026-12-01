@@ -55,24 +55,31 @@ hangarRouter.get('/', async (request, response, next) => {
   try {
     const ownerId = request.firebaseUserId!;
     const db = await connectMongo();
-    const connection = await db.collection('pilot_dji_connections').findOne({ ownerId });
-    const djiAccount = String(connection?.accountKey ?? connection?.account ?? '').trim().toLowerCase();
-    const logFilter = {
-      ownerId,
-      $or: [
-        { source: { $ne: 'dji_cloud' } },
-        ...(connection?.sessionToken && djiAccount
-          ? [{ source: 'dji_cloud', djiAccount }]
-          : []),
-      ],
-    };
     const [aircraft, logs] = await Promise.all([
       db.collection('pilot_aircraft').find({ ownerId }).sort({ createdAt: -1 }).toArray(),
-      db.collection('pilot_flight_logs').find(logFilter).sort({ addedAt: -1 }).toArray(),
+      db.collection('pilot_flight_logs').find({ ownerId }).sort({ addedAt: -1 }).toArray(),
     ]);
     const logsByAircraft = new Map<string, object[]>();
+    const syncedAircraft = new Map<string, {
+      id: string;
+      name: string;
+      manufacturer: string;
+      model: string;
+      serialNumber: string;
+      status: string;
+      flightHours: number;
+      flights: number;
+      automatic: boolean;
+    }>();
     for (const log of logs) {
-      const key = String(log.aircraftId);
+      const serialNumber = String(log.aircraftSerial ?? '').trim();
+      const aircraftModel = String(log.aircraftModel ?? '').trim();
+      const rawAircraftId = String(log.aircraftId ?? '').trim();
+      const identity = serialNumber
+        || (rawAircraftId && rawAircraftId !== 'dji' ? rawAircraftId : '')
+        || aircraftModel.toLowerCase()
+        || 'dji-sin-modelo';
+      const key = log.source === 'dji_cloud' ? `dji:${identity}` : rawAircraftId;
       const list = logsByAircraft.get(key) ?? [];
       list.push({
         id: log.id,
@@ -86,12 +93,34 @@ hangarRouter.get('/', async (request, response, next) => {
         aircraftModel: log.aircraftModel,
       });
       logsByAircraft.set(key, list);
+      if (log.source === 'dji_cloud') {
+        const current = syncedAircraft.get(key);
+        syncedAircraft.set(key, {
+          id: key,
+          name: aircraftModel || current?.name || 'Aeronave DJI',
+          manufacturer: 'DJI',
+          model: aircraftModel || current?.model || 'Modelo no identificado',
+          serialNumber: serialNumber || current?.serialNumber || '',
+          status: 'Conectado',
+          flightHours: (current?.flightHours ?? 0) + Math.max(0, Number(log.durationSec) || 0) / 3600,
+          flights: (current?.flights ?? 0) + 1,
+          automatic: true,
+        });
+      }
     }
+    const storedAircraft = aircraft.map(({ _id, ownerId: _ownerId, ...item }) => ({
+      ...item,
+      automatic: false,
+      logs: logsByAircraft.get(String(item.id)) ?? [],
+    }));
+    const storedSerials = new Set(storedAircraft
+      .map((item) => String((item as { serialNumber?: unknown }).serialNumber ?? '').trim())
+      .filter(Boolean));
+    const automaticAircraft = [...syncedAircraft.values()]
+      .filter((item) => !item.serialNumber || !storedSerials.has(item.serialNumber))
+      .map((item) => ({ ...item, logs: logsByAircraft.get(item.id) ?? [] }));
     response.json({
-      aircraft: aircraft.map(({ _id, ownerId: _ownerId, ...item }) => ({
-        ...item,
-        logs: logsByAircraft.get(String(item.id)) ?? [],
-      })),
+      aircraft: [...automaticAircraft, ...storedAircraft],
       logs: logs.map(({ _id, ownerId: _ownerId, fileId: _fileId, raw: _raw, ...log }) => log),
     });
   } catch (error) {
