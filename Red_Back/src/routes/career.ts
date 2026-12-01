@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import multer from 'multer';
 import { GridFSBucket, ObjectId } from 'mongodb';
 import { connectMongo } from '../db/mongo.js';
-import { requireFirebaseUser } from '../middleware/firebaseAuth.js';
+import { requireUser } from '../middleware/sessionAuth.js';
 
 const router = Router();
 const documentUpload = multer({
@@ -127,7 +127,7 @@ function publicApplications(document: Record<string, any> | null) {
   );
 }
 
-router.use(requireFirebaseUser);
+router.use(requireUser);
 
 router.get('/me', async (request, response, next) => {
   try {

@@ -7,6 +7,7 @@ import { weatherRouter } from './routes/weather.js';
 import { airspaceRouter } from './routes/airspace.js';
 import { djiLogsRouter } from './routes/djiLogs.js';
 import { passwordRecoveryRouter } from './routes/passwordRecovery.js';
+import { authRouter } from './routes/auth.js';
 
 export function createApp() {
   const app = express();
@@ -22,6 +23,7 @@ export function createApp() {
   app.use('/api/airspace', airspaceRouter);
   app.use('/api/dji-logs', djiLogsRouter);
   app.use('/api/auth/password', passwordRecoveryRouter);
+  app.use('/api/auth', authRouter);
   app.use((error: unknown, request: express.Request, response: express.Response, _next: express.NextFunction) => {
     if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
       const limit = request.path.includes('/story')

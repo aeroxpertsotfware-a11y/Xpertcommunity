@@ -3,7 +3,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { GridFSBucket } from 'mongodb';
 import { connectMongo } from '../db/mongo.js';
-import { requireFirebaseUser } from '../middleware/firebaseAuth.js';
+import { requireUser } from '../middleware/sessionAuth.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -49,7 +49,7 @@ async function uploadToGridFs(bucket: GridFSBucket, file: Express.Multer.File, m
 }
 
 export const hangarRouter = Router();
-hangarRouter.use(requireFirebaseUser);
+hangarRouter.use(requireUser);
 
 hangarRouter.get('/', async (request, response, next) => {
   try {

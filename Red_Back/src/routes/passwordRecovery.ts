@@ -1,9 +1,8 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router } from 'express';
-import { getAuth } from 'firebase-admin/auth';
-import '../middleware/firebaseAuth.js';
 import { connectMongo } from '../db/mongo.js';
 import { sendEmail } from '../services/email.js';
+import { hashPassword } from '../services/auth.js';
 
 const CODE_TTL_MS = 10 * 60 * 1000;
 const TOKEN_TTL_MS = 10 * 60 * 1000;
@@ -52,14 +51,14 @@ passwordRecoveryRouter.post('/request', async (request, response, next) => {
       return;
     }
 
-    try {
-      await getAuth().getUserByEmail(email);
-    } catch (error) {
-      if ((error as { code?: string }).code === 'auth/user-not-found') {
-        response.status(202).json({ message: genericRequestMessage });
-        return;
-      }
-      throw error;
+    const account = await db.collection('user_accounts').findOne({ email });
+    const profile = account ? null : await db.collection('pilot_profiles').findOne(
+      { email },
+      { collation: { locale: 'en', strength: 2 } },
+    );
+    if (!account && !profile) {
+      response.status(202).json({ message: genericRequestMessage });
+      return;
     }
 
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
@@ -157,9 +156,33 @@ passwordRecoveryRouter.post('/reset', async (request, response, next) => {
       response.status(400).json({ message: 'La autorizacion para cambiar la contrasena vencio.' });
       return;
     }
-    const user = await getAuth().getUserByEmail(email);
-    await getAuth().updateUser(user.uid, { password });
-    await getAuth().revokeRefreshTokens(user.uid);
+    const accounts = db.collection('user_accounts');
+    const existing = await accounts.findOne({ email });
+    const profile = existing ? null : await db.collection('pilot_profiles').findOne(
+      { email },
+      { collation: { locale: 'en', strength: 2 } },
+    );
+    const userId = existing?.userId ?? profile?.userId;
+    if (!userId) {
+      response.status(400).json({ message: 'No encontramos una cuenta asociada a este correo.' });
+      return;
+    }
+    await accounts.updateOne(
+      { email },
+      {
+        $set: {
+          userId,
+          email,
+          name: existing?.name ?? profile?.name ?? '',
+          passwordHash: await hashPassword(password),
+          active: true,
+          updatedAt: new Date(),
+        },
+        $inc: { sessionVersion: 1 },
+        $setOnInsert: { createdAt: new Date() },
+      },
+      { upsert: true },
+    );
     await collection.updateOne({ _id: record._id }, { $set: { consumedAt: new Date() } });
     response.status(204).end();
   } catch (error) {

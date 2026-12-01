@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { GridFSBucket } from 'mongodb';
 import { connectMongo } from '../db/mongo.js';
-import { requireFirebaseUser } from '../middleware/firebaseAuth.js';
+import { requireUser } from '../middleware/sessionAuth.js';
 import { downloadDjiFlight, flattenFlight, listDjiFlights, loginDji, requestCaptcha, validateDjiSession } from '../services/djiConsumer.js';
 import { parseDjiFlightLog } from '../services/djiFlightLogParser.js';
 
@@ -35,7 +35,7 @@ function readStoredLog(bucket: GridFSBucket, fileId: unknown) {
 }
 
 export const djiLogsRouter = Router();
-djiLogsRouter.use(requireFirebaseUser);
+djiLogsRouter.use(requireUser);
 
 djiLogsRouter.get('/status', async (request, response, next) => {
   try {

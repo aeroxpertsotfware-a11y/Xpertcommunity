@@ -55,6 +55,14 @@ async function initializeMongo() {
         { expiresAt: 1 },
         { expireAfterSeconds: 0, name: 'expire_password_reset_codes' },
       ),
+      db.collection('user_accounts').createIndex(
+        { email: 1 },
+        { unique: true, name: 'unique_user_account_email' },
+      ),
+      db.collection('user_accounts').createIndex(
+        { userId: 1 },
+        { unique: true, name: 'unique_user_account_id' },
+      ),
       db.collection('password_reset_codes').createIndex(
         { email: 1, createdAt: -1 },
         { name: 'password_reset_email_created' },
