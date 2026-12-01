@@ -28,13 +28,27 @@ async function main() {
   for (const connection of connections) {
     const ownerId = String(connection.ownerId ?? '');
     const djiAccount = String(connection.accountKey ?? connection.account ?? '').trim().toLowerCase();
-    const [accountLogs, ownerLogs, statuses] = await Promise.all([
+    const [accountLogs, ownerLogs, statuses, latest] = await Promise.all([
       db.collection('pilot_flight_logs').countDocuments({ ownerId, source: 'dji_cloud', djiAccount }),
       db.collection('pilot_flight_logs').countDocuments({ ownerId, source: 'dji_cloud' }),
       db.collection('pilot_flight_logs').aggregate([
         { $match: { ownerId, source: 'dji_cloud', djiAccount } },
         { $group: { _id: '$downloadStatus', total: { $sum: 1 } } },
       ]).toArray(),
+      db.collection('pilot_flight_logs').findOne(
+        { ownerId, source: 'dji_cloud', djiAccount },
+        {
+          sort: { flownAt: -1, addedAt: -1 },
+          projection: {
+            durationSec: 1,
+            parserVersion: 1,
+            metadataSource: 1,
+            metadataValid: 1,
+            batteryPercent: 1,
+            satellites: 1,
+          },
+        },
+      ),
     ]);
     console.log(JSON.stringify({
       user: anonymous(ownerId),
@@ -44,6 +58,14 @@ async function main() {
       accountLogs,
       ownerLogs,
       statuses,
+      latest: latest ? {
+        durationSec: latest.durationSec ?? null,
+        parserVersion: latest.parserVersion ?? null,
+        metadataSource: latest.metadataSource ?? null,
+        metadataValid: latest.metadataValid ?? null,
+        batteryPercent: latest.batteryPercent ?? null,
+        satellites: latest.satellites ?? null,
+      } : null,
       lastSyncAt: connection.lastSyncAt ?? null,
       lastError: connection.lastError ? String(connection.lastError).slice(0, 240) : '',
     }));
