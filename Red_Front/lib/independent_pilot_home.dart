@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -27,6 +28,34 @@ const _api = String.fromEnvironment(
 // Se conserva el flujo profesional para retomarlo más adelante, pero por el
 // momento no se muestra ni se promociona desde el perfil.
 const _showCareerFeatures = false;
+
+final ValueNotifier<MapEntry<String, Uint8List>?> _avatarUpdates =
+    ValueNotifier(null);
+
+String _profileCacheKey(String uid) => 'xpert_home_profile_$uid';
+
+File _profileImageCache(String uid, String type) {
+  final safeUid = uid.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+  return File('${Directory.systemTemp.path}/xpert_${type}_$safeUid.cache');
+}
+
+Future<Uint8List?> _readProfileImageCache(String uid, String type) async {
+  try {
+    final file = _profileImageCache(uid, type);
+    return await file.exists() ? await file.readAsBytes() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> _writeProfileImageCache(
+    String uid, String type, Uint8List bytes) async {
+  try {
+    await _profileImageCache(uid, type).writeAsBytes(bytes, flush: true);
+  } catch (_) {
+    // El caché es una optimización; la imagen ya quedó guardada en el servidor.
+  }
+}
 
 class IndependentPilotHomePage extends StatefulWidget {
   const IndependentPilotHomePage({super.key});
@@ -513,7 +542,22 @@ class _PilotDashboardState extends State<_PilotDashboard> {
   @override
   void initState() {
     super.initState();
+    _avatarUpdates.addListener(_applyAvatarUpdate);
     _load();
+  }
+
+  void _applyAvatarUpdate() {
+    final update = _avatarUpdates.value;
+    final uid = AppSession.instance.currentUser?.uid;
+    if (update != null && update.key == uid && mounted) {
+      setState(() => _avatar = update.value);
+    }
+  }
+
+  @override
+  void dispose() {
+    _avatarUpdates.removeListener(_applyAvatarUpdate);
+    super.dispose();
   }
 
   Future<Map<String, String>> _headers() async {
@@ -525,12 +569,16 @@ class _PilotDashboardState extends State<_PilotDashboard> {
     final user = AppSession.instance.currentUser;
     if (user == null) return;
     final preferences = await SharedPreferences.getInstance();
-    final profileKey = 'xpert_home_profile_${user.uid}';
+    final profileKey = _profileCacheKey(user.uid);
     final flightsKey = 'xpert_flights_${user.uid}';
     var hydrated = false;
     try {
       final cachedProfile = preferences.getString(profileKey);
       final cachedFlights = preferences.getString(flightsKey);
+      final cachedAvatar = await _readProfileImageCache(user.uid, 'avatar');
+      if (cachedAvatar != null && mounted) {
+        setState(() => _avatar = cachedAvatar);
+      }
       if (cachedProfile != null && cachedFlights != null) {
         _applyDashboardData(
           user,
@@ -719,7 +767,9 @@ class _PilotDashboardState extends State<_PilotDashboard> {
           .get(Uri.parse('$_api/api/profiles/${user.uid}/images/avatar'))
           .timeout(const Duration(seconds: 8));
       if (response.statusCode == 200 && mounted) {
-        setState(() => _avatar = response.bodyBytes);
+        final bytes = response.bodyBytes;
+        setState(() => _avatar = bytes);
+        await _writeProfileImageCache(user.uid, 'avatar', bytes);
       }
     } catch (_) {
       // La imagen de perfil no debe retrasar los datos operacionales.
@@ -1328,7 +1378,31 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
   }
 
   Future<void> _load() async {
-    if (_uid == null) return;
+    final uid = _uid;
+    if (uid == null) return;
+    final preferences = await SharedPreferences.getInstance();
+    try {
+      final cachedProfile = preferences.getString(_profileCacheKey(uid));
+      final cachedImages = await Future.wait([
+        _readProfileImageCache(uid, 'avatar'),
+        _readProfileImageCache(uid, 'cover'),
+      ]);
+      if (mounted &&
+          (cachedProfile != null ||
+              cachedImages.any((image) => image != null))) {
+        setState(() {
+          if (cachedProfile != null) {
+            _profile =
+                (jsonDecode(cachedProfile) as Map).cast<String, dynamic>();
+          }
+          _avatar = cachedImages[0] ?? _avatar;
+          _cover = cachedImages[1] ?? _cover;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      // La respuesta del servidor reemplaza una caché incompleta o dañada.
+    }
     try {
       final token = await AppSession.instance.currentUser?.getIdToken();
       final responses = await Future.wait([
@@ -1341,19 +1415,26 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
       if (response.statusCode != 200) throw Exception();
       final profile =
           jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+      await preferences.setString(_profileCacheKey(uid), jsonEncode(profile));
       Uint8List? avatar;
       Uint8List? cover;
       if ((profile['images'] as Map?)?['avatar'] != null) {
         final image = await http.get(
           Uri.parse('$_api/api/profiles/$_uid/images/avatar'),
         );
-        if (image.statusCode == 200) avatar = image.bodyBytes;
+        if (image.statusCode == 200) {
+          avatar = image.bodyBytes;
+          await _writeProfileImageCache(uid, 'avatar', avatar);
+        }
       }
       if ((profile['images'] as Map?)?['cover'] != null) {
         final image = await http.get(
           Uri.parse('$_api/api/profiles/$_uid/images/cover'),
         );
-        if (image.statusCode == 200) cover = image.bodyBytes;
+        if (image.statusCode == 200) {
+          cover = image.bodyBytes;
+          await _writeProfileImageCache(uid, 'cover', cover);
+        }
       }
       final hangar = responses[1].statusCode == 200
           ? jsonDecode(responses[1].body) as Map<String, dynamic>
@@ -1443,11 +1524,13 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
         setState(() {
           if (type == 'avatar') {
             _avatar = bytes;
+            _avatarUpdates.value = MapEntry(_uid!, bytes);
           } else {
             _cover = bytes;
           }
         });
       }
+      await _writeProfileImageCache(_uid!, type, bytes);
       await _load();
       AppFeedback.success(type == 'cover'
           ? 'Portada actualizada.'

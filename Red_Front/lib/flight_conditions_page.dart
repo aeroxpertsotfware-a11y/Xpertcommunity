@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'app_session.dart';
@@ -205,12 +206,23 @@ class _FlightConditionsPageState extends State<FlightConditionsPage> {
   Future<void> _loadAvatar() async {
     final user = AppSession.instance.currentUser;
     if (user == null) return;
+    final safeUid = user.uid.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final cache =
+        File('${Directory.systemTemp.path}/xpert_avatar_$safeUid.cache');
     try {
-      final response = await http.get(
-        Uri.parse('$_conditionsApi/api/profiles/${user.uid}/images/avatar'),
-      );
+      if (await cache.exists() && mounted) {
+        final cachedBytes = await cache.readAsBytes();
+        if (mounted) setState(() => _avatar = cachedBytes);
+      }
+      final response = await http
+          .get(
+            Uri.parse('$_conditionsApi/api/profiles/${user.uid}/images/avatar'),
+          )
+          .timeout(const Duration(seconds: 8));
       if (response.statusCode == 200 && mounted) {
-        setState(() => _avatar = response.bodyBytes);
+        final bytes = response.bodyBytes;
+        setState(() => _avatar = bytes);
+        await cache.writeAsBytes(bytes, flush: true);
       }
     } catch (_) {}
   }
@@ -221,10 +233,14 @@ class _FlightConditionsPageState extends State<FlightConditionsPage> {
       return Scaffold(
         backgroundColor: const Color(0xFFF3F3F2),
         body: SafeArea(
+          bottom: false,
           child: LayoutBuilder(
             builder: (context, constraints) => ListView(
               physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.only(top: 10),
+              padding: EdgeInsets.only(
+                top: 10,
+                bottom: MediaQuery.paddingOf(context).bottom + 12,
+              ),
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -263,10 +279,14 @@ class _FlightConditionsPageState extends State<FlightConditionsPage> {
       body: Container(
         color: const Color(0xFFF3F3F2),
         child: SafeArea(
+          bottom: false,
           child: LayoutBuilder(
             builder: (context, constraints) => ListView(
               physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.only(top: 10),
+              padding: EdgeInsets.only(
+                top: 10,
+                bottom: MediaQuery.paddingOf(context).bottom + 12,
+              ),
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),

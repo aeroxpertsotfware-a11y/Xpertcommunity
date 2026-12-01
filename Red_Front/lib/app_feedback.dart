@@ -132,107 +132,109 @@ abstract final class AppFeedback {
       backgroundColor: Colors.transparent,
       barrierColor: const Color(0x66000000),
       isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFFD8D8D8),
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      builder: (sheetContext) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
               Container(
-                width: 42,
-                height: 42,
+                width: 38,
+                height: 4,
                 decoration: BoxDecoration(
-                  color: isLogout
-                      ? const Color(0xFFF0F0F0)
-                      : const Color(0xFFFFEDEC),
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(
-                  isLogout
-                      ? PhosphorIconsRegular.signOut
-                      : PhosphorIconsRegular.trash,
-                  size: 21,
-                  color: destructiveColor,
+                  color: const Color(0xFFD8D8D8),
+                  borderRadius: BorderRadius.circular(4),
                 ),
               ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isLogout ? 'Cerrar sesión' : 'Eliminar $itemName',
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        height: 1.2,
+              const SizedBox(height: 20),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: isLogout
+                        ? const Color(0xFFF0F0F0)
+                        : const Color(0xFFFFEDEC),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(
+                    isLogout
+                        ? PhosphorIconsRegular.signOut
+                        : PhosphorIconsRegular.trash,
+                    size: 21,
+                    color: destructiveColor,
+                  ),
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isLogout ? 'Cerrar sesión' : 'Eliminar $itemName',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          height: 1.2,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      isLogout
-                          ? 'Tendrás que ingresar nuevamente para volver a tu cuenta.'
-                          : 'Esta acción es permanente y no se puede deshacer.',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        height: 1.35,
-                        color: Color(0xFF6F6F6F),
+                      const SizedBox(height: 5),
+                      Text(
+                        isLogout
+                            ? 'Tendrás que ingresar nuevamente para volver a tu cuenta.'
+                            : 'Esta acción es permanente y no se puede deshacer.',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: 1.35,
+                          color: Color(0xFF6F6F6F),
+                        ),
                       ),
+                    ],
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 22),
+              SizedBox(
+                width: double.infinity,
+                height: 48,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(sheetContext, true),
+                  style: FilledButton.styleFrom(
+                    elevation: 0,
+                    backgroundColor: destructiveColor,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                  ],
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  child: Text(isLogout ? 'Cerrar sesión' : 'Eliminar'),
+                ),
+              ),
+              const SizedBox(height: 6),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(sheetContext, false),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF333333),
+                    textStyle: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  child: const Text('Cancelar'),
                 ),
               ),
             ]),
-            const SizedBox(height: 22),
-            SizedBox(
-              width: double.infinity,
-              height: 48,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(sheetContext, true),
-                style: FilledButton.styleFrom(
-                  elevation: 0,
-                  backgroundColor: destructiveColor,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  textStyle: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                child: Text(isLogout ? 'Cerrar sesión' : 'Eliminar'),
-              ),
-            ),
-            const SizedBox(height: 6),
-            SizedBox(
-              width: double.infinity,
-              height: 44,
-              child: TextButton(
-                onPressed: () => Navigator.pop(sheetContext, false),
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFF333333),
-                  textStyle: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                child: const Text('Cancelar'),
-              ),
-            ),
-          ]),
+          ),
         ),
       ),
     );
