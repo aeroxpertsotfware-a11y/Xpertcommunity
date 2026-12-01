@@ -70,7 +70,10 @@ hangarRouter.get('/', async (request, response, next) => {
     };
     const [aircraft, logs] = await Promise.all([
       db.collection('pilot_aircraft').find({ ownerId }).sort({ createdAt: -1 }).toArray(),
-      db.collection('pilot_flight_logs').find(logFilter).sort({ addedAt: -1 }).toArray(),
+      db.collection('pilot_flight_logs')
+        .find(logFilter, { projection: { raw: 0, route: 0, fileId: 0 } })
+        .sort({ addedAt: -1 })
+        .toArray(),
     ]);
     const logsByAircraft = new Map<string, object[]>();
     const syncedAircraft = new Map<string, {
