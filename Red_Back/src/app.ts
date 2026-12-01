@@ -35,7 +35,7 @@ export function createApp() {
           ? 10
         : request.path.includes('/documents/')
           ? 15
-          : 5;
+          : 10;
       response.status(413).json({ message: `El archivo no puede superar ${limit} MB` });
       return;
     }
