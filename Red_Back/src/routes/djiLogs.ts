@@ -19,12 +19,6 @@ function open(value: string) {
   const decipher = crypto.createDecipheriv('aes-256-gcm', cipherKey(), iv); decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
 }
-function upload(bucket: GridFSBucket, filename: string, buffer: Buffer, metadata: object) {
-  return new Promise<unknown>((resolve, reject) => {
-    const stream = bucket.openUploadStream(filename, { contentType: 'text/plain', metadata });
-    stream.on('error', reject); stream.on('finish', () => resolve(stream.id)); stream.end(buffer);
-  });
-}
 function readStoredLog(bucket: GridFSBucket, fileId: unknown) {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -190,12 +184,11 @@ djiLogsRouter.post('/sync', async (request, response, next) => {
       try {
         const buffer = await downloadDjiFlight(token, flight.filename);
         const parsed = await parseDjiFlightLog(buffer);
-        const fileId = await upload(bucket, flight.filename, buffer, { ownerId, logId: id, source: 'dji_cloud' });
         await logs.updateOne(
           { ownerId, id },
           {
             $set: {
-              fileId,
+              fileId: null,
               size: buffer.length,
               downloadStatus: 'completed',
               downloadedAt: new Date(),

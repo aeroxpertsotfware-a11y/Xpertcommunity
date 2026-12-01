@@ -7,7 +7,9 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "cleanup:dji-gridfs:dry": "tsx src/scripts/cleanupDjiGridFs.ts",
+    "cleanup:dji-gridfs": "tsx src/scripts/cleanupDjiGridFs.ts --execute"
   },
   "dependencies": {
     "dji-log-parser": "^0.0.4",
