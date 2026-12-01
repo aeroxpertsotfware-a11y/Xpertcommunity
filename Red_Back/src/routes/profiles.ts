@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import multer from 'multer';
 import { GridFSBucket } from 'mongodb';
 import { connectMongo } from '../db/mongo.js';
+import { requireUser } from '../middleware/sessionAuth.js';
 
 const router = Router();
 const upload = multer({
@@ -14,9 +15,14 @@ const upload = multer({
 });
 const imageUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_request, file, callback) => {
-    callback(null, ['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype));
+    callback(
+      null,
+      ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(
+        file.mimetype,
+      ),
+    );
   },
 });
 const storyUpload = multer({
@@ -649,16 +655,23 @@ router.delete('/:userId/story', async (request, response, next) => {
 
 router.post(
   '/:userId/images/:type',
+  requireUser,
   imageUpload.single('image'),
   async (request, response, next) => {
     try {
       const type = request.params.type;
-      if (!['avatar', 'cover', 'story'].includes(type)) {
+      if (!['avatar', 'cover'].includes(type)) {
         response.status(400).json({ message: 'Tipo de imagen no válido' });
         return;
       }
+      if (request.firebaseUserId !== request.params.userId) {
+        response.status(403).json({ message: 'No puedes modificar este perfil' });
+        return;
+      }
       if (!request.file) {
-        response.status(400).json({ message: 'Selecciona una imagen JPG, PNG o WEBP' });
+        response.status(400).json({
+          message: 'Selecciona una imagen JPG, PNG, WEBP, HEIC o HEIF',
+        });
         return;
       }
       const image = {
@@ -666,24 +679,49 @@ router.post(
         mimeType: request.file.mimetype,
         size: request.file.size,
         uploadedAt: new Date(),
-        data: request.file.buffer,
+        storage: 'gridfs',
       };
       const db = await connectMongo();
-      await db.collection('pilot_profiles').updateOne(
-        { userId: request.params.userId },
-        {
-          $set: { [`images.${type}`]: image, updatedAt: new Date() },
-          $setOnInsert: {
-            userId: request.params.userId,
-            followers: 0,
-            following: 0,
-            createdAt: new Date(),
+      const bucket = new GridFSBucket(db, { bucketName: 'pilot_profile_images' });
+      const previousFiles = await db
+        .collection('pilot_profile_images.files')
+        .find({
+          'metadata.userId': request.params.userId,
+          'metadata.type': type,
+        })
+        .project({ _id: 1 })
+        .toArray();
+      const stream = bucket.openUploadStream(image.name, {
+        contentType: image.mimeType,
+        metadata: { userId: request.params.userId, type },
+      });
+      await new Promise<void>((resolve, reject) => {
+        stream.once('error', reject);
+        stream.once('finish', () => resolve());
+        Readable.from(request.file!.buffer).pipe(stream);
+      });
+      try {
+        await db.collection('pilot_profiles').updateOne(
+          { userId: request.params.userId },
+          {
+            $set: { [`images.${type}`]: image, updatedAt: new Date() },
+            $setOnInsert: {
+              userId: request.params.userId,
+              followers: 0,
+              following: 0,
+              createdAt: new Date(),
+            },
           },
-        },
-        { upsert: true },
+          { upsert: true },
+        );
+      } catch (error) {
+        await bucket.delete(stream.id).catch(() => undefined);
+        throw error;
+      }
+      await Promise.all(
+        previousFiles.map(({ _id }) => bucket.delete(_id).catch(() => undefined)),
       );
-      const { data: _data, ...metadata } = image;
-      response.status(201).json(metadata);
+      response.status(201).json(image);
     } catch (error) {
       next(error);
     }
@@ -698,6 +736,23 @@ router.get('/:userId/images/:type', async (request, response, next) => {
       return;
     }
     const db = await connectMongo();
+    const bucket = new GridFSBucket(db, { bucketName: 'pilot_profile_images' });
+    const storedFile = await db.collection('pilot_profile_images.files').findOne(
+      {
+        'metadata.userId': request.params.userId,
+        'metadata.type': type,
+      },
+      { sort: { uploadDate: -1 } },
+    );
+    if (storedFile) {
+      response.setHeader(
+        'Content-Type',
+        storedFile.contentType || 'application/octet-stream',
+      );
+      response.setHeader('Cache-Control', 'public, max-age=3600');
+      bucket.openDownloadStream(storedFile._id).on('error', next).pipe(response);
+      return;
+    }
     const profile = await db.collection('pilot_profiles').findOne(
       { userId: request.params.userId },
       { projection: { [`images.${type}`]: 1 } },
