@@ -320,7 +320,7 @@ class _LogoAvatar extends StatelessWidget {
           color: Color(0xFF159BD7),
           shape: BoxShape.circle,
         ),
-        child: Image.asset('assets/images/XpertCommunity.png'),
+        child: Image.asset('assets/images/logoAero.png'),
       );
 }
 

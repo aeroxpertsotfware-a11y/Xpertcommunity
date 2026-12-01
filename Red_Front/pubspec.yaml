@@ -19,6 +19,7 @@ dependencies:
   http_parser: ^4.1.2
   phosphor_icons: 3.0.1
   shared_preferences: ^2.5.5
+  solar_icons_flutter: ^1.0.0
   toastification: ^3.2.0
   uuid: ^4.6.0
   video_player: ^2.14.0
@@ -32,12 +33,15 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/logo.png
+    - assets/images/logoAero.png
     - assets/images/XpertCommunity.png
     - assets/images/google_logo.png
     - assets/images/preflight_drone.png
     - assets/dji consumer/drone_air_3s.png
     - assets/images/drone_mavic_3.png
     - assets/images/LoginXpert.png
+    - assets/dji consumer/
+    - assets/dji professional/
   fonts:
     - family: CoHeadline
       fonts:

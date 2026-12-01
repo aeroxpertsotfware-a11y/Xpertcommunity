@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:phosphor_icons/phosphor_icons.dart';
+import 'package:solar_icons_flutter/solar_icons_flutter.dart';
 
 import 'app_feedback.dart';
 import 'airspace_theme.dart';
@@ -35,6 +37,7 @@ class IndependentPilotHomePage extends StatefulWidget {
 
 class _IndependentPilotHomePageState extends State<IndependentPilotHomePage> {
   int _section = 0;
+  int _dashboardRevision = 0;
   bool _checkingCareer = false;
 
   Future<void> _openHangar() async {
@@ -43,12 +46,14 @@ class _IndependentPilotHomePageState extends State<IndependentPilotHomePage> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => DroneHangarPage(userId: uid)),
     );
+    if (mounted) setState(() => _dashboardRevision++);
   }
 
   Future<void> _openLogs() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const FlightLogsPage()),
     );
+    if (mounted) setState(() => _dashboardRevision++);
   }
 
   Future<void> _openConditions() async {
@@ -242,7 +247,7 @@ class _IndependentPilotHomePageState extends State<IndependentPilotHomePage> {
         body: IndexedStack(
           index: _section,
           children: [
-            const _PilotDashboard(),
+            _PilotDashboard(key: ValueKey(_dashboardRevision)),
             _ProfessionalProfile(onBack: () => setState(() => _section = 0)),
           ],
         ),
@@ -305,31 +310,31 @@ class _PilotNavigation extends StatelessWidget {
                 child: Row(
                   children: [
                     _NavDestination(
-                      icon: PhosphorIconsRegular.mapTrifold,
+                      icon: SolarIconsBoldDuotone.map,
                       label: 'Espacio',
                       active: false,
                       onTap: onAirspace,
                     ),
                     _NavDestination(
-                      icon: PhosphorIconsRegular.bookOpenText,
+                      icon: SolarIconsBoldDuotone.notebookBookmark,
                       label: 'Bitácora',
                       active: false,
                       onTap: onBitacora,
                     ),
                     _NavDestination(
-                      icon: PhosphorIconsRegular.fileText,
+                      icon: SolarIconsBoldDuotone.fileText,
                       label: 'Logs',
                       active: false,
                       onTap: onLogs,
                     ),
                     _NavDestination(
-                      icon: PhosphorIconsRegular.airplaneTilt,
+                      icon: SolarIconsBoldDuotone.plane,
                       label: 'UAS',
                       active: false,
                       onTap: onUas,
                     ),
                     _NavDestination(
-                      icon: PhosphorIconsRegular.cloudSun,
+                      icon: SolarIconsBoldDuotone.cloudSun,
                       label: 'Clima',
                       active: false,
                       onTap: onConditions,
@@ -352,10 +357,11 @@ class _PilotNavigation extends StatelessWidget {
                 child: SizedBox(
                   width: 68,
                   height: 68,
-                  child: Icon(
-                    PhosphorIconsRegular.userCircle,
+                  child: SolarDuotoneIcon(
+                    SolarIconsBoldDuotone.userCircle,
                     size: 26,
-                    color: profileActive ? Colors.white : Colors.black,
+                    color: AirspaceTheme.lime,
+                    secondaryColor: const Color(0xFF638300),
                   ),
                 ),
               ),
@@ -373,7 +379,7 @@ class _NavDestination extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final SolarDuotoneIconData icon;
   final String label;
   final bool active;
   final VoidCallback onTap;
@@ -392,7 +398,10 @@ class _NavDestination extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(icon, size: 21, weight: .8),
+                SolarDuotoneIcon(icon,
+                    size: 22,
+                    color: AirspaceTheme.lime,
+                    secondaryColor: const Color(0xFF638300)),
                 const SizedBox(height: 3),
                 Text(
                   label,
@@ -410,8 +419,72 @@ class _NavDestination extends StatelessWidget {
       );
 }
 
+String _assetForAircraft(String model) {
+  final value =
+      model.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  const assets = <String, String>{
+    'phantom3pro': 'assets/dji professional/dji-phantom-3-professional.png',
+    'phantom3standard': 'assets/dji professional/dji-phantom-3-standard..png',
+    'phantom3se': 'assets/dji professional/dji-phantom-3-se..png',
+    'phantom3': 'assets/dji professional/dji-phantom-3.png',
+    'phantom4prov2': 'assets/dji professional/dji-phantom-4-pro-v2..png',
+    'phantom4pro': 'assets/dji professional/dji-phantom-4-pro..png',
+    'phantom4advanced': 'assets/dji professional/dji-phantom-4-advanced..png',
+    'phantom4': 'assets/dji professional/dji-phantom-4..png',
+    'inspire1pro': 'assets/dji professional/dji-inspire-1-pro..png',
+    'inspire1raw': 'assets/dji professional/dji-inspire-1-raw..png',
+    'inspire1': 'assets/dji professional/dji-inspire-1..png',
+    'inspire2': 'assets/dji professional/dji-inspire-2..png',
+    'inspire3': 'assets/dji professional/dji-inspire-3..png',
+    'mini 5 pro': 'assets/dji consumer/dji-mini-5-pro..png',
+    'mini 4 pro': 'assets/dji consumer/dji-mini-4-pro.png',
+    'mini 4k': 'assets/dji consumer/dji-mini-4k..png',
+    'mini 3 pro': 'assets/dji consumer/dji-mini-3-pro..png',
+    'mini 2 se': 'assets/dji consumer/dji-mini-2-se..png',
+    'mini 2': 'assets/dji consumer/dji-mini-2.png',
+    'mini se': 'assets/dji consumer/dji-mini-se.png',
+    'air 3s': 'assets/dji consumer/drone_air_3s.png',
+    'air 3': 'assets/dji consumer/dji-air-3..png',
+    'air 2s': 'assets/dji consumer/dji-air-2s.png',
+    'mavic air 2': 'assets/dji consumer/dji-mavic-air-2.png',
+    'mavic 4 pro': 'assets/dji consumer/dji-mavic-4-pro..png',
+    'mavic 3 cine': 'assets/dji consumer/dji-mavic-3-cine..png',
+    'mavic 3 classic': 'assets/dji consumer/dji-mavic-3-classic..png',
+    'mavic 3 pro': 'assets/dji consumer/dji-mavic-3-pro.png',
+    'mavic 3': 'assets/dji consumer/dji-mavic-3..png',
+    'mavic 2 pro': 'assets/dji consumer/dji-mavic-2-pro..png',
+    'avata 2': 'assets/dji consumer/dji-avata-2..png',
+    'flip': 'assets/dji consumer/dji-flip..png',
+    'neo 2': 'assets/dji consumer/6-dji-neo-2.png',
+    'neo': 'assets/dji consumer/dji-neo.png',
+    'spark': 'assets/dji consumer/dji-spark.png',
+    'inspire 3': 'assets/dji professional/dji-inspire-3..png',
+    'inspire 2': 'assets/dji professional/dji-inspire-2..png',
+    'inspire 1 pro': 'assets/dji professional/dji-inspire-1-pro..png',
+    'inspire 1 raw': 'assets/dji professional/dji-inspire-1-raw..png',
+    'inspire 1': 'assets/dji professional/dji-inspire-1..png',
+    'phantom 4 pro v2': 'assets/dji professional/dji-phantom-4-pro-v2..png',
+    'phantom 4 pro': 'assets/dji professional/dji-phantom-4-pro..png',
+    'phantom 4 advanced': 'assets/dji professional/dji-phantom-4-advanced..png',
+    'phantom 4': 'assets/dji professional/dji-phantom-4..png',
+    'phantom 3 professional':
+        'assets/dji professional/dji-phantom-3-professional.png',
+    'phantom 3 standard': 'assets/dji professional/dji-phantom-3-standard..png',
+    'phantom 3 se': 'assets/dji professional/dji-phantom-3-se..png',
+    'phantom 3': 'assets/dji professional/dji-phantom-3.png',
+    'phantom 2 vision': 'assets/dji professional/dji-phantom-2-vision..png',
+    'phantom 2': 'assets/dji professional/dji-phantom-2..png',
+    'phantom fc40': 'assets/dji professional/dji-phantom-fc40..png',
+    'phantom vision': 'assets/dji professional/phantom-vision_.jpg',
+  };
+  for (final entry in assets.entries) {
+    if (value.contains(entry.key)) return entry.value;
+  }
+  return 'assets/images/drone_mavic_3.png';
+}
+
 class _PilotDashboard extends StatefulWidget {
-  const _PilotDashboard();
+  const _PilotDashboard({super.key});
 
   @override
   State<_PilotDashboard> createState() => _PilotDashboardState();
@@ -429,6 +502,11 @@ class _PilotDashboardState extends State<_PilotDashboard> {
   String _primaryModel = 'Tu equipo principal aparecerá aquí';
   String _primaryStatus = 'Sin registrar';
   Uint8List? _primaryImage;
+  String _primaryAssetImage = 'assets/images/drone_mavic_3.png';
+  List<String> _droneNames = const [];
+  int? _batteryPercent;
+  int? _satellites;
+  double? _latestDurationSec;
   Uint8List? _avatar;
 
   @override
@@ -442,67 +520,83 @@ class _PilotDashboardState extends State<_PilotDashboard> {
     return {if (token != null) 'Authorization': 'Bearer $token'};
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool synchronizeDji = true}) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     try {
+      if (mounted) setState(() => _loading = true);
+      final headers = await _headers();
       final responses = await Future.wait([
-        http.get(Uri.parse('$_api/api/profiles/${user.uid}')),
-        http.get(Uri.parse('$_api/api/hangar'), headers: await _headers()),
+        http
+            .get(Uri.parse('$_api/api/profiles/${user.uid}'))
+            .timeout(const Duration(seconds: 8)),
+        http
+            .get(Uri.parse('$_api/api/dji-logs/flights'), headers: headers)
+            .timeout(const Duration(seconds: 12)),
       ]);
       final profile = responses[0].statusCode == 200
           ? jsonDecode(utf8.decode(responses[0].bodyBytes))
               as Map<String, dynamic>
           : <String, dynamic>{};
-      final hangar = responses[1].statusCode == 200
+      final flightPayload = responses[1].statusCode == 200
           ? jsonDecode(responses[1].body) as Map<String, dynamic>
           : <String, dynamic>{};
-      final drones = (hangar['aircraft'] as List? ?? const []);
-      final documents = profile['documents'] as Map<String, dynamic>?;
-      Uint8List? avatar;
-      if ((profile['images'] as Map?)?['avatar'] != null) {
-        final avatarResponse = await http.get(
-          Uri.parse('$_api/api/profiles/${user.uid}/images/avatar'),
-        );
-        if (avatarResponse.statusCode == 200) {
-          avatar = avatarResponse.bodyBytes;
-        }
+      final flightLogs = (flightPayload['flights'] as List? ?? const [])
+          .map((item) => (item as Map).cast<String, dynamic>())
+          .toList();
+      final dronesByIdentity = <String, Map<String, dynamic>>{};
+      for (final log in flightLogs) {
+        final model = '${log['aircraftModel'] ?? ''}'.trim();
+        final serial = '${log['aircraftSerial'] ?? ''}'.trim();
+        final key = serial.isNotEmpty ? serial : model.toLowerCase();
+        if (key.isNotEmpty) dronesByIdentity.putIfAbsent(key, () => log);
       }
+      final drones = dronesByIdentity.values.toList();
+      final documents = profile['documents'] as Map<String, dynamic>?;
       if (!mounted) return;
       setState(() {
         _name = '${profile['name'] ?? user.displayName ?? 'Piloto'}';
-        _avatar = avatar;
         _aircraft = drones.length;
-        _flights = drones.fold<int>(
-          0,
-          (total, item) =>
-              total + (((item as Map)['flights'] as num?)?.toInt() ?? 0),
-        );
-        _hours = drones.fold<double>(
-          0,
-          (total, item) =>
-              total + (((item as Map)['flightHours'] as num?)?.toDouble() ?? 0),
-        );
-        _logs = drones.fold<int>(
-          0,
-          (total, item) =>
-              total + (((item as Map)['logs'] as List?)?.length ?? 0),
-        );
-        if (drones.isNotEmpty) {
-          final primary = (drones.first as Map).cast<String, dynamic>();
-          _primaryDrone = '${primary['name'] ?? 'Mi aeronave'}';
-          _primaryModel =
-              '${primary['manufacturer'] ?? ''} ${primary['model'] ?? ''}'
-                  .trim();
-          _primaryStatus = '${primary['status'] ?? 'Activo'}';
-          final image = primary['imageBase64'] as String?;
-          if (image != null && image.isNotEmpty) {
-            try {
-              _primaryImage = base64Decode(image);
-            } catch (_) {
-              _primaryImage = null;
-            }
-          }
+        _flights = flightLogs.length;
+        _hours = flightLogs.fold<double>(0, (total, log) {
+          final verified = log['metadataSource'] == 'flight_log' &&
+              log['metadataValid'] == true;
+          return total +
+              (verified
+                  ? ((log['durationSec'] as num?)?.toDouble() ?? 0) / 3600
+                  : 0);
+        });
+        _logs = flightLogs.length;
+        _droneNames = drones
+            .map((log) => '${log['aircraftModel'] ?? 'DJI sin identificar'}')
+            .toList();
+        if (flightLogs.isNotEmpty) {
+          final primary = flightLogs.firstWhere(
+            (log) =>
+                log['metadataSource'] == 'flight_log' &&
+                log['metadataValid'] == true,
+            orElse: () => flightLogs.first,
+          );
+          _primaryDrone = '${primary['aircraftModel'] ?? 'Aeronave DJI'}';
+          _primaryModel = '${primary['aircraftSerial'] ?? ''}'.trim();
+          _primaryStatus = 'Sincronizado';
+          _primaryImage = null;
+          _primaryAssetImage = _assetForAircraft(_primaryDrone);
+          _batteryPercent = (primary['batteryPercent'] as num?)?.round();
+          _satellites = (primary['satellites'] as num?)?.round();
+          final verified = primary['metadataSource'] == 'flight_log' &&
+              primary['metadataValid'] == true;
+          _latestDurationSec =
+              verified ? (primary['durationSec'] as num?)?.toDouble() : null;
+        } else {
+          _primaryDrone = 'Sin vuelos DJI';
+          _primaryModel = 'Conecta y sincroniza tu cuenta';
+          _primaryStatus = 'Sin datos';
+          _primaryImage = null;
+          _droneNames = const [];
+          _batteryPercent = null;
+          _satellites = null;
+          _latestDurationSec = null;
         }
         final resume = documents?['resume'] != null;
         final cipu = documents?['cipu'] != null;
@@ -513,8 +607,56 @@ class _PilotDashboardState extends State<_PilotDashboard> {
                 : 'Perfil incompleto';
         _loading = false;
       });
+      unawaited(_loadAvatar(user, profile));
+      if (synchronizeDji) {
+        unawaited(_synchronizeDjiInBackground(headers));
+      }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadAvatar(User user, Map<String, dynamic> profile) async {
+    if ((profile['images'] as Map?)?['avatar'] == null) return;
+    try {
+      final response = await http
+          .get(Uri.parse('$_api/api/profiles/${user.uid}/images/avatar'))
+          .timeout(const Duration(seconds: 8));
+      if (response.statusCode == 200 && mounted) {
+        setState(() => _avatar = response.bodyBytes);
+      }
+    } catch (_) {
+      // La imagen de perfil no debe retrasar los datos operacionales.
+    }
+  }
+
+  Future<void> _synchronizeDjiInBackground(Map<String, String> headers) async {
+    try {
+      var status = await http
+          .get(Uri.parse('$_api/api/dji-logs/status'), headers: headers)
+          .timeout(const Duration(seconds: 6));
+      if (status.statusCode != 200) return;
+      var payload = jsonDecode(utf8.decode(status.bodyBytes)) as Map;
+      if (payload['connected'] != true) return;
+      if (payload['syncing'] != true) {
+        await http
+            .post(Uri.parse('$_api/api/dji-logs/sync'), headers: headers)
+            .timeout(const Duration(seconds: 8));
+      }
+      for (var attempt = 0; attempt < 45 && mounted; attempt++) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        status = await http
+            .get(Uri.parse('$_api/api/dji-logs/status'), headers: headers)
+            .timeout(const Duration(seconds: 6));
+        if (status.statusCode != 200) return;
+        payload = jsonDecode(utf8.decode(status.bodyBytes)) as Map;
+        if (payload['syncing'] != true) {
+          await _load(synchronizeDji: false);
+          return;
+        }
+      }
+    } catch (_) {
+      // Se conservan los últimos vuelos disponibles si DJI no responde.
     }
   }
 
@@ -525,6 +667,20 @@ class _PilotDashboardState extends State<_PilotDashboard> {
       MaterialPageRoute<void>(builder: (_) => DroneHangarPage(userId: uid)),
     );
     await _load();
+  }
+
+  Future<void> _logout() async {
+    final confirmed = await AppFeedback.confirmDelete(
+      context,
+      itemName: 'la sesiÃ³n',
+    );
+    if (!confirmed) return;
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {
+      // Firebase debe cerrar la sesiÃ³n aunque la cuenta no use Google.
+    }
+    await FirebaseAuth.instance.signOut();
   }
 
   @override
@@ -539,14 +695,16 @@ class _PilotDashboardState extends State<_PilotDashboard> {
         primaryModel: _primaryModel,
         primaryStatus: _primaryStatus,
         primaryImage: _primaryImage,
+        primaryAssetImage: _primaryAssetImage,
+        droneNames: _droneNames,
+        batteryPercent: _batteryPercent,
+        satellites: _satellites,
+        latestDurationSec: _latestDurationSec,
         avatar: _avatar,
         avatarUrl: FirebaseAuth.instance.currentUser?.photoURL,
         onRefresh: _load,
         onOpenHangar: _openHangar,
-        onLogout: () async {
-          await GoogleSignIn.instance.signOut();
-          await FirebaseAuth.instance.signOut();
-        },
+        onLogout: _logout,
       );
 
   // ignore: unused_element
@@ -1418,107 +1576,107 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
             const SizedBox(height: 12),
             if (_showCareerFeatures)
               Container(
-              padding: const EdgeInsets.fromLTRB(15, 15, 15, 10),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: AirspaceTheme.line),
-              ),
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    InkWell(
-                      onTap: _openCareer,
-                      borderRadius: BorderRadius.circular(16),
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 3),
-                        child: Row(children: [
-                          Icon(PhosphorIconsRegular.briefcase, size: 21),
-                          SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text('Oportunidades profesionales',
-                                      style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600)),
-                                  SizedBox(height: 2),
-                                  Text('Revisa o continúa tu postulación',
-                                      style: TextStyle(
-                                          fontSize: 8,
-                                          color: Color(0xFF777777))),
-                                ]),
-                          ),
-                          Icon(PhosphorIconsRegular.caretRight, size: 15),
-                        ]),
-                      ),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Divider(height: 1),
-                    ),
-                    const Text('Estado de verificación',
-                        style: TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 10),
-                    Row(children: [
-                      Icon(
-                        resumeReady && cipuReady
-                            ? PhosphorIconsFill.sealCheck
-                            : PhosphorIconsRegular.sealWarning,
-                        color: resumeReady && cipuReady
-                            ? const Color(0xFF139B72)
-                            : const Color(0xFFE69A20),
-                        size: 22,
-                      ),
-                      const SizedBox(width: 9),
-                      Expanded(
-                        child: Text(
-                          resumeReady && cipuReady
-                              ? 'Documentación completa para revisión'
-                              : 'Completa tus documentos profesionales',
-                          style: const TextStyle(fontSize: 10),
+                padding: const EdgeInsets.fromLTRB(15, 15, 15, 10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: AirspaceTheme.line),
+                ),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkWell(
+                        onTap: _openCareer,
+                        borderRadius: BorderRadius.circular(16),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 3),
+                          child: Row(children: [
+                            Icon(PhosphorIconsRegular.briefcase, size: 21),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Oportunidades profesionales',
+                                        style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600)),
+                                    SizedBox(height: 2),
+                                    Text('Revisa o continúa tu postulación',
+                                        style: TextStyle(
+                                            fontSize: 8,
+                                            color: Color(0xFF777777))),
+                                  ]),
+                            ),
+                            Icon(PhosphorIconsRegular.caretRight, size: 15),
+                          ]),
                         ),
                       ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Divider(height: 1),
+                      ),
+                      const Text('Estado de verificación',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 10),
+                      Row(children: [
+                        Icon(
+                          resumeReady && cipuReady
+                              ? PhosphorIconsFill.sealCheck
+                              : PhosphorIconsRegular.sealWarning,
+                          color: resumeReady && cipuReady
+                              ? const Color(0xFF139B72)
+                              : const Color(0xFFE69A20),
+                          size: 22,
+                        ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Text(
+                            resumeReady && cipuReady
+                                ? 'Documentación completa para revisión'
+                                : 'Completa tus documentos profesionales',
+                            style: const TextStyle(fontSize: 10),
+                          ),
+                        ),
+                      ]),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Divider(height: 1),
+                      ),
+                      const Text('Información del piloto',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 5),
+                      _Info('Ubicación',
+                          '${_profile['location'] ?? 'Sin registrar'}'),
+                      _Info('Horas declaradas',
+                          '${_profile['flightHours'] ?? 0} h'),
+                      _Info('Especialidades', _joined('specialties')),
+                      _Info('Drones operados', _joined('drones')),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Divider(height: 1),
+                      ),
+                      const Text('Documentos profesionales',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 3),
+                      _DocumentRow(
+                        title: 'Hoja de vida',
+                        ready: resumeReady,
+                        busy: _uploading == 'resume',
+                        onTap: () => _uploadDocument('resume'),
+                      ),
+                      const Divider(height: 1),
+                      _DocumentRow(
+                        title: 'Certificado CIPU',
+                        ready: cipuReady,
+                        busy: _uploading == 'cipu',
+                        onTap: () => _uploadDocument('cipu'),
+                      ),
                     ]),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Divider(height: 1),
-                    ),
-                    const Text('Información del piloto',
-                        style: TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 5),
-                    _Info('Ubicación',
-                        '${_profile['location'] ?? 'Sin registrar'}'),
-                    _Info('Horas declaradas',
-                        '${_profile['flightHours'] ?? 0} h'),
-                    _Info('Especialidades', _joined('specialties')),
-                    _Info('Drones operados', _joined('drones')),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Divider(height: 1),
-                    ),
-                    const Text('Documentos profesionales',
-                        style: TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 3),
-                    _DocumentRow(
-                      title: 'Hoja de vida',
-                      ready: resumeReady,
-                      busy: _uploading == 'resume',
-                      onTap: () => _uploadDocument('resume'),
-                    ),
-                    const Divider(height: 1),
-                    _DocumentRow(
-                      title: 'Certificado CIPU',
-                      ready: cipuReady,
-                      busy: _uploading == 'cipu',
-                      onTap: () => _uploadDocument('cipu'),
-                    ),
-                  ]),
-            ),
+              ),
             if (_loading)
               const Padding(
                 padding: EdgeInsets.all(20),

@@ -10,6 +10,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:phosphor_icons/phosphor_icons.dart';
+import 'package:solar_icons_flutter/solar_icons_flutter.dart';
 
 import 'pilot_profile_redesign.dart';
 import 'app_feedback.dart';
@@ -2052,31 +2053,38 @@ class _FeedBottomBar extends StatelessWidget {
           children: [
             _navIcon(
               index: 0,
-              icon: PhosphorIconsRegular.house,
-              selectedIcon: PhosphorIconsFill.house,
+              icon: SolarIconsBoldDuotone.homeSmileAngle,
+              selectedIcon: SolarIconsBoldDuotone.homeSmileAngle,
               tooltip: 'Inicio',
             ),
             IconButton(
               tooltip: 'Crear reel',
               onPressed: onReels,
-              icon: const Icon(PhosphorIconsRegular.filmSlate, size: 25),
+              icon: const SolarDuotoneIcon(
+                  SolarIconsBoldDuotone.clapperboardPlay,
+                  size: 25,
+                  color: Color(0xFFC8FF63),
+                  secondaryColor: Color(0xFF638300)),
             ),
             IconButton(
               tooltip: 'Crear publicación',
               onPressed: onCompose,
-              icon: const Icon(PhosphorIconsRegular.plus, size: 29),
+              icon: const SolarDuotoneIcon(SolarIconsBoldDuotone.addCircle,
+                  size: 29,
+                  color: Color(0xFFC8FF63),
+                  secondaryColor: Color(0xFF638300)),
             ),
             _navIcon(
               index: 3,
-              icon: PhosphorIconsRegular.bell,
-              selectedIcon: PhosphorIconsFill.bell,
+              icon: SolarIconsBoldDuotone.bellBing,
+              selectedIcon: SolarIconsBoldDuotone.bellBing,
               tooltip: 'Notificaciones',
               notification: true,
             ),
             _navIcon(
               index: 4,
-              icon: PhosphorIconsRegular.user,
-              selectedIcon: PhosphorIconsFill.user,
+              icon: SolarIconsBoldDuotone.userRounded,
+              selectedIcon: SolarIconsBoldDuotone.userRounded,
               tooltip: 'Perfil',
             ),
           ],
@@ -2087,8 +2095,8 @@ class _FeedBottomBar extends StatelessWidget {
 
   Widget _navIcon({
     required int index,
-    required IconData icon,
-    required IconData selectedIcon,
+    required SolarDuotoneIconData icon,
+    required SolarDuotoneIconData selectedIcon,
     required String tooltip,
     bool notification = false,
   }) {
@@ -2111,10 +2119,11 @@ class _FeedBottomBar extends StatelessWidget {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                Icon(
+                SolarDuotoneIcon(
                   selected ? selectedIcon : icon,
                   size: 25,
-                  color: const Color(0xFF171717),
+                  color: const Color(0xFFC8FF63),
+                  secondaryColor: const Color(0xFF638300),
                 ),
                 if (notification)
                   Positioned(

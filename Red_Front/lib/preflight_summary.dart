@@ -19,6 +19,11 @@ class PreflightSummary extends StatelessWidget {
     required this.primaryModel,
     required this.primaryStatus,
     required this.primaryImage,
+    required this.primaryAssetImage,
+    required this.droneNames,
+    required this.batteryPercent,
+    required this.satellites,
+    required this.latestDurationSec,
     required this.avatar,
     required this.avatarUrl,
     required this.onRefresh,
@@ -36,6 +41,11 @@ class PreflightSummary extends StatelessWidget {
   final String primaryModel;
   final String primaryStatus;
   final Uint8List? primaryImage;
+  final String primaryAssetImage;
+  final List<String> droneNames;
+  final int? batteryPercent;
+  final int? satellites;
+  final double? latestDurationSec;
   final Uint8List? avatar;
   final String? avatarUrl;
   final Future<void> Function() onRefresh;
@@ -48,6 +58,13 @@ class PreflightSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
+    final capsuleDrones = droneNames.isEmpty
+        ? <String>[primaryDrone]
+        : droneNames.take(3).toList();
+    final durationSeconds = latestDurationSec?.round();
+    final durationMinutes = durationSeconds == null
+        ? '--'
+        : '${durationSeconds ~/ 60}m ${(durationSeconds % 60).toString().padLeft(2, '0')}s';
     return ColoredBox(
       color: const Color(0xFFF3F3F2),
       child: DefaultTextStyle.merge(
@@ -80,25 +97,27 @@ class PreflightSummary extends StatelessWidget {
                     onTap: () {},
                   ),
                   const SizedBox(width: 9),
-                  GestureDetector(
-                    onLongPress: onLogout,
-                    child: CircleAvatar(
-                      radius: 25,
-                      backgroundColor: AirspaceTheme.ink,
-                      backgroundImage: avatar != null
-                          ? MemoryImage(avatar!)
-                          : (avatarUrl == null || avatarUrl!.isEmpty
-                              ? null
-                              : NetworkImage(avatarUrl!)),
-                      child: avatar == null &&
-                              (avatarUrl == null || avatarUrl!.isEmpty)
-                          ? Text(
-                              _firstName.substring(0, 1).toUpperCase(),
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 17),
-                            )
-                          : null,
-                    ),
+                  _CircleButton(
+                    icon: PhosphorIconsRegular.signOut,
+                    onTap: onLogout,
+                  ),
+                  const SizedBox(width: 9),
+                  CircleAvatar(
+                    radius: 25,
+                    backgroundColor: AirspaceTheme.ink,
+                    backgroundImage: avatar != null
+                        ? MemoryImage(avatar!)
+                        : (avatarUrl == null || avatarUrl!.isEmpty
+                            ? null
+                            : NetworkImage(avatarUrl!)),
+                    child: avatar == null &&
+                            (avatarUrl == null || avatarUrl!.isEmpty)
+                        ? Text(
+                            _firstName.substring(0, 1).toUpperCase(),
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 17),
+                          )
+                        : null,
                   ),
                 ],
               ),
@@ -171,7 +190,7 @@ class PreflightSummary extends StatelessWidget {
                     Align(
                       alignment: Alignment.center,
                       child: FractionallySizedBox(
-                        widthFactor: .86,
+                        widthFactor: .70,
                         child: Container(
                           height: 43,
                           padding: const EdgeInsets.all(3),
@@ -180,64 +199,62 @@ class PreflightSummary extends StatelessWidget {
                             borderRadius: BorderRadius.circular(25),
                           ),
                           child: Row(
-                            children: [
-                              Expanded(
-                                flex: 5,
+                            children:
+                                List.generate(capsuleDrones.length, (index) {
+                              final selected = index == 0;
+                              return Expanded(
+                                flex: selected ? 5 : 4,
                                 child: Container(
-                                  decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(22)),
+                                  alignment: Alignment.center,
+                                  decoration: selected
+                                      ? BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(22))
+                                      : null,
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 5),
                                   child: Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      const Text('DJI Air 3S',
+                                      Text(capsuleDrones[index],
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700)),
-                                      const Text('conectado',
-                                          style: TextStyle(
-                                              fontSize: 7,
-                                              color: Color(0xFF27A85E))),
+                                              color: selected
+                                                  ? AirspaceTheme.ink
+                                                  : Colors.white,
+                                              fontSize: selected ? 10 : 9,
+                                              fontWeight: selected
+                                                  ? FontWeight.w700
+                                                  : FontWeight.w400)),
+                                      if (selected)
+                                        const Text('último vuelo',
+                                            style: TextStyle(
+                                                fontSize: 7,
+                                                color: Color(0xFF27A85E))),
                                     ],
                                   ),
                                 ),
-                              ),
-                              const Expanded(
-                                flex: 4,
-                                child: Center(
-                                  child: Text('DJI Mini 4K',
-                                      style: TextStyle(
-                                          color: Colors.white, fontSize: 9)),
-                                ),
-                              ),
-                              const Expanded(
-                                flex: 4,
-                                child: Center(
-                                  child: Text('DJI Avata',
-                                      style: TextStyle(
-                                          color: Colors.white, fontSize: 9)),
-                                ),
-                              ),
-                            ],
+                              );
+                            }),
                           ),
                         ),
                       ),
                     ),
                     Expanded(
                       child: Center(
-                        child: Image.asset(
-                          'assets/dji consumer/drone_air_3s.png',
-                          fit: BoxFit.contain,
-                          width: 300,
-                        ),
+                        child: primaryImage == null
+                            ? Image.asset(primaryAssetImage,
+                                fit: BoxFit.contain, width: 300)
+                            : Image.memory(primaryImage!,
+                                fit: BoxFit.contain, width: 300),
                       ),
                     ),
                     _FlightMetricsBar(
-                      battery:
-                          loading ? '--%' : '${(70 + flights).clamp(70, 99)}%',
-                      minutes: '${(20 + hours ~/ 10).clamp(20, 35)} min',
+                      satellites: loading ? '--' : '${satellites ?? '--'}',
+                      battery: loading ? '--%' : '${batteryPercent ?? '--'}%',
+                      minutes: loading ? '-- min' : durationMinutes,
                     ),
                   ],
                 ),
@@ -328,7 +345,9 @@ class _CircleButton extends StatelessWidget {
 }
 
 class _FlightMetricsBar extends StatelessWidget {
-  const _FlightMetricsBar({required this.battery, required this.minutes});
+  const _FlightMetricsBar(
+      {required this.satellites, required this.battery, required this.minutes});
+  final String satellites;
   final String battery;
   final String minutes;
 
@@ -344,16 +363,16 @@ class _FlightMetricsBar extends StatelessWidget {
               top: 4,
               child: _MetricLobe(
                 width: 78,
-                child: const Padding(
-                  padding: EdgeInsets.only(right: 14),
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 14),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Icon(PhosphorIconsRegular.gpsFix,
                           color: Colors.white, size: 15),
                       SizedBox(width: 4),
-                      Text('14',
-                          style: TextStyle(
+                      Text(satellites,
+                          style: const TextStyle(
                               color: Colors.white,
                               fontSize: 11,
                               fontWeight: FontWeight.w600)),

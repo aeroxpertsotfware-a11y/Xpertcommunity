@@ -36,6 +36,38 @@ class _DroneHangarPageState extends State<DroneHangarPage> {
   void initState() {
     super.initState();
     _load();
+    _refreshFromDji();
+  }
+
+  Future<void> _refreshFromDji() async {
+    try {
+      final headers = await _authHeaders();
+      var response = await http
+          .get(Uri.parse('$_hangarApi/api/dji-logs/status'), headers: headers)
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) return;
+      var status = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+      if (status['connected'] != true) return;
+      if (status['syncing'] != true) {
+        await http
+            .post(Uri.parse('$_hangarApi/api/dji-logs/sync'), headers: headers)
+            .timeout(const Duration(seconds: 8));
+      }
+      for (var attempt = 0; attempt < 45 && mounted; attempt++) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        response = await http
+            .get(Uri.parse('$_hangarApi/api/dji-logs/status'), headers: headers)
+            .timeout(const Duration(seconds: 6));
+        if (response.statusCode != 200) return;
+        status = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+        if (status['syncing'] != true) {
+          await _load();
+          return;
+        }
+      }
+    } catch (_) {
+      // La flota conserva la copia disponible mientras DJI responde.
+    }
   }
 
   Future<void> _load() async {
@@ -146,6 +178,8 @@ class _DroneHangarPageState extends State<DroneHangarPage> {
     );
   }
 
+  // Conservado para migraciones de aeronaves creadas en versiones anteriores.
+  // ignore: unused_element
   Future<void> _addDrone() async {
     final drone = await showModalBottomSheet<_Drone>(
       context: context,
@@ -210,8 +244,7 @@ class _DroneHangarPageState extends State<DroneHangarPage> {
 
   @override
   Widget build(BuildContext context) {
-    final demo = _drones.isEmpty;
-    final fleet = demo ? _demoFleet : _drones;
+    final fleet = _drones;
     return Theme(
       data: Theme.of(context).copyWith(
         textTheme: Theme.of(context).textTheme.apply(fontFamily: 'Montserrat'),
@@ -232,19 +265,6 @@ class _DroneHangarPageState extends State<DroneHangarPage> {
                         onTap: () => Navigator.pop(context),
                       ),
                       const Spacer(),
-                      FilledButton.icon(
-                        onPressed: _addDrone,
-                        icon: const Icon(PhosphorIconsRegular.plus, size: 15),
-                        label: const Text('Agregar UAS'),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: Colors.black,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 17, vertical: 14),
-                          shape: const StadiumBorder(),
-                        ),
-                      ),
                     ]),
                     const SizedBox(height: 18),
                     const Text('Flota UAS',
@@ -256,26 +276,27 @@ class _DroneHangarPageState extends State<DroneHangarPage> {
                             letterSpacing: -1.6)),
                     const SizedBox(height: 8),
                     Text(
-                      demo
-                          ? 'Tus aeronaves aparecerán organizadas así'
-                          : '${fleet.length} aeronave${fleet.length == 1 ? '' : 's'} registrada${fleet.length == 1 ? '' : 's'}',
+                      fleet.isEmpty
+                          ? 'Sin aeronaves detectadas en tus logs sincronizados'
+                          : '${fleet.length} aeronave${fleet.length == 1 ? '' : 's'} detectada${fleet.length == 1 ? '' : 's'}',
                       style: const TextStyle(
                           color: Color(0xFF888A8B), fontSize: 12),
                     ),
                     const SizedBox(height: 24),
+                    if (fleet.isEmpty) const _EmptyHangar(),
                     ...List.generate(fleet.length, (index) {
                       final drone = fleet[index];
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 18),
                         child: _DroneCard(
                           drone: drone,
-                          dark: index.isOdd,
-                          demo: demo,
-                          assetImage: index.isOdd
-                              ? 'assets/images/drone_mavic_3.png'
-                              : 'assets/dji consumer/drone_air_3s.png',
-                          onTap: demo ? _addDrone : () => _openDrone(drone),
-                          onDelete: demo ? null : () => _deleteDrone(drone),
+                          dark: true,
+                          demo: false,
+                          assetImage: _assetForDrone(drone),
+                          onTap: () => _openDrone(drone),
+                          onDelete: drone.automatic
+                              ? null
+                              : () => _deleteDrone(drone),
                         ),
                       );
                     }),
@@ -287,28 +308,72 @@ class _DroneHangarPageState extends State<DroneHangarPage> {
   }
 }
 
-const _demoFleet = <_Drone>[
-  _Drone(
-      id: 'demo-air-3s',
-      name: 'DJI AIR 3S',
-      manufacturer: 'DJI',
-      model: 'Air 3S · 45 min máx.',
-      serialNumber: 'AIR3S-DEMO',
-      status: 'Conectado',
-      flightHours: 3.116,
-      flights: 23,
-      logs: []),
-  _Drone(
-      id: 'demo-mavic-3',
-      name: 'DJI Mavic 3',
-      manufacturer: 'DJI',
-      model: 'Mavic 3 · 46 min máx.',
-      serialNumber: 'MAVIC3-DEMO',
-      status: 'Fuera de línea',
-      flightHours: 1.783,
-      flights: 12,
-      logs: []),
-];
+String _assetForDrone(_Drone drone) {
+  final value = '${drone.name} ${drone.model}'
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+      .trim();
+  const matches = <String, String>{
+    'phantom3pro': 'assets/dji professional/dji-phantom-3-professional.png',
+    'phantom3standard': 'assets/dji professional/dji-phantom-3-standard..png',
+    'phantom3se': 'assets/dji professional/dji-phantom-3-se..png',
+    'phantom3': 'assets/dji professional/dji-phantom-3.png',
+    'phantom4prov2': 'assets/dji professional/dji-phantom-4-pro-v2..png',
+    'phantom4pro': 'assets/dji professional/dji-phantom-4-pro..png',
+    'phantom4advanced': 'assets/dji professional/dji-phantom-4-advanced..png',
+    'phantom4': 'assets/dji professional/dji-phantom-4..png',
+    'inspire1pro': 'assets/dji professional/dji-inspire-1-pro..png',
+    'inspire1raw': 'assets/dji professional/dji-inspire-1-raw..png',
+    'inspire1': 'assets/dji professional/dji-inspire-1..png',
+    'inspire2': 'assets/dji professional/dji-inspire-2..png',
+    'inspire3': 'assets/dji professional/dji-inspire-3..png',
+    'mini 5 pro': 'assets/dji consumer/dji-mini-5-pro..png',
+    'mini 4 pro': 'assets/dji consumer/dji-mini-4-pro.png',
+    'mini 4k': 'assets/dji consumer/dji-mini-4k..png',
+    'mini 3 pro': 'assets/dji consumer/dji-mini-3-pro..png',
+    'mini 2 se': 'assets/dji consumer/dji-mini-2-se..png',
+    'mini 2': 'assets/dji consumer/dji-mini-2.png',
+    'mini se': 'assets/dji consumer/dji-mini-se.png',
+    'air 3s': 'assets/dji consumer/drone_air_3s.png',
+    'air 3': 'assets/dji consumer/dji-air-3..png',
+    'air 2s': 'assets/dji consumer/dji-air-2s.png',
+    'mavic air 2': 'assets/dji consumer/dji-mavic-air-2.png',
+    'mavic air': 'assets/dji consumer/dji-mavic-air..png',
+    'mavic 4 pro': 'assets/dji consumer/dji-mavic-4-pro..png',
+    'mavic 3 cine': 'assets/dji consumer/dji-mavic-3-cine..png',
+    'mavic 3 classic': 'assets/dji consumer/dji-mavic-3-classic..png',
+    'mavic 3 pro': 'assets/dji consumer/dji-mavic-3-pro.png',
+    'mavic 3': 'assets/dji consumer/dji-mavic-3..png',
+    'mavic 2 pro': 'assets/dji consumer/dji-mavic-2-pro..png',
+    'mavic pro': 'assets/dji consumer/dji-mavic-pro..png',
+    'avata 360': 'assets/dji consumer/dji-avata-360..png',
+    'avata 2': 'assets/dji consumer/dji-avata-2..png',
+    'flip': 'assets/dji consumer/dji-flip..png',
+    'neo 2': 'assets/dji consumer/6-dji-neo-2.png',
+    'neo': 'assets/dji consumer/dji-neo.png',
+    'spark': 'assets/dji consumer/dji-spark.png',
+    'inspire 3': 'assets/dji professional/dji-inspire-3..png',
+    'inspire 2': 'assets/dji professional/dji-inspire-2..png',
+    'inspire 1 pro': 'assets/dji professional/dji-inspire-1-pro..png',
+    'inspire 1 raw': 'assets/dji professional/dji-inspire-1-raw..png',
+    'inspire 1': 'assets/dji professional/dji-inspire-1..png',
+    'phantom 4 pro v2': 'assets/dji professional/dji-phantom-4-pro-v2..png',
+    'phantom 4 pro': 'assets/dji professional/dji-phantom-4-pro..png',
+    'phantom 4 advanced': 'assets/dji professional/dji-phantom-4-advanced..png',
+    'phantom 4': 'assets/dji professional/dji-phantom-4..png',
+    'phantom 3 professional':
+        'assets/dji professional/dji-phantom-3-professional.png',
+    'phantom 3 standard': 'assets/dji professional/dji-phantom-3-standard..png',
+    'phantom 3 se': 'assets/dji professional/dji-phantom-3-se..png',
+    'phantom 3': 'assets/dji professional/dji-phantom-3.png',
+    'phantom 2 vision': 'assets/dji professional/dji-phantom-2-vision..png',
+    'phantom 2': 'assets/dji professional/dji-phantom-2..png',
+  };
+  for (final entry in matches.entries) {
+    if (value.contains(entry.key)) return entry.value;
+  }
+  return 'assets/images/drone_mavic_3.png';
+}
 
 class _FleetHeaderButton extends StatelessWidget {
   const _FleetHeaderButton({required this.icon, required this.onTap});
@@ -373,8 +438,7 @@ class _SummaryMetric extends StatelessWidget {
 
 // ignore: unused_element
 class _EmptyHangar extends StatelessWidget {
-  const _EmptyHangar({required this.onAdd});
-  final VoidCallback onAdd;
+  const _EmptyHangar();
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -389,26 +453,14 @@ class _EmptyHangar extends StatelessWidget {
                 size: 36, color: AirspaceTheme.ink),
           ),
           const SizedBox(height: 18),
-          const Text('Tu hangar está vacío',
+          const Text('Aún no hay aeronaves sincronizadas',
               style: TextStyle(fontSize: 19, color: AirspaceTheme.ink)),
           const SizedBox(height: 7),
           const Text(
-            'Agrega tu primer dron para organizar vuelos, logs y mantenimiento.',
+            'Conecta tu cuenta DJI y sincroniza los logs. Las tarjetas UAS se crearán automáticamente con los datos reales de cada aeronave.',
             textAlign: TextAlign.center,
             style: TextStyle(
                 fontSize: 13, height: 1.35, color: AirspaceTheme.muted),
-          ),
-          const SizedBox(height: 22),
-          FilledButton.icon(
-            onPressed: onAdd,
-            icon: const Icon(PhosphorIconsRegular.plus),
-            label: const Text('Agregar mi primer dron'),
-            style: FilledButton.styleFrom(
-              backgroundColor: AirspaceTheme.ink,
-              minimumSize: const Size(230, 48),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-            ),
           ),
         ]),
       );
@@ -528,6 +580,7 @@ class _DroneCard extends StatelessWidget {
                   child: _DroneMetric(
                     icon: PhosphorIconsRegular.paperPlaneTilt,
                     value: '${drone.flights}',
+                    dark: dark,
                     label: 'Vuelos',
                   ),
                 ),
@@ -535,6 +588,7 @@ class _DroneCard extends StatelessWidget {
                   child: _DroneMetric(
                     icon: PhosphorIconsRegular.clock,
                     value: drone.flightHours.toStringAsFixed(1),
+                    dark: dark,
                     label: 'Horas',
                   ),
                 ),
@@ -542,6 +596,7 @@ class _DroneCard extends StatelessWidget {
                   child: _DroneMetric(
                     icon: PhosphorIconsRegular.fileText,
                     value: '${drone.logs.length}',
+                    dark: dark,
                     label: 'Bitácoras',
                   ),
                 ),
@@ -555,15 +610,11 @@ class _DroneCard extends StatelessWidget {
                         : 'S/N ${drone.serialNumber}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 10, color: AirspaceTheme.muted),
+                    style: TextStyle(
+                        fontSize: 10,
+                        color: dark ? Colors.white60 : AirspaceTheme.muted),
                   ),
                 ),
-                const Text('Ver aeronave',
-                    style: TextStyle(fontSize: 11, color: AirspaceTheme.ink)),
-                const SizedBox(width: 5),
-                const Icon(PhosphorIconsRegular.arrowRight,
-                    size: 16, color: AirspaceTheme.ink),
               ]),
             ]),
           ),
@@ -576,19 +627,25 @@ class _DroneMetric extends StatelessWidget {
     required this.icon,
     required this.value,
     required this.label,
+    required this.dark,
   });
   final IconData icon;
   final String value;
   final String label;
+  final bool dark;
 
   @override
   Widget build(BuildContext context) => Column(children: [
-        Icon(icon, size: 18, color: AirspaceTheme.ink),
+        Icon(icon,
+            size: 18, color: dark ? AirspaceTheme.lime : AirspaceTheme.ink),
         const SizedBox(height: 5),
         Text(value,
-            style: const TextStyle(fontSize: 15, color: AirspaceTheme.ink)),
+            style: TextStyle(
+                fontSize: 15, color: dark ? Colors.white : AirspaceTheme.ink)),
         Text(label,
-            style: const TextStyle(fontSize: 9, color: AirspaceTheme.muted)),
+            style: TextStyle(
+                fontSize: 9,
+                color: dark ? Colors.white60 : AirspaceTheme.muted)),
       ]);
 }
 
@@ -1038,6 +1095,7 @@ class _Drone {
     required this.flightHours,
     required this.flights,
     required this.logs,
+    this.automatic = false,
     this.imageBase64,
   });
 
@@ -1050,6 +1108,7 @@ class _Drone {
   final double flightHours;
   final int flights;
   final List<_FlightLog> logs;
+  final bool automatic;
   final String? imageBase64;
 
   _Drone copyWith({String? imageBase64, List<_FlightLog>? logs}) => _Drone(
@@ -1062,6 +1121,7 @@ class _Drone {
         flightHours: flightHours,
         flights: flights,
         logs: logs ?? this.logs,
+        automatic: automatic,
         imageBase64: imageBase64 ?? this.imageBase64,
       );
 
@@ -1075,6 +1135,7 @@ class _Drone {
         'flightHours': flightHours,
         'flights': flights,
         'logs': logs.map((log) => log.toJson()).toList(),
+        'automatic': automatic,
         'imageBase64': imageBase64,
       };
 
@@ -1091,6 +1152,7 @@ class _Drone {
             .map((item) =>
                 _FlightLog.fromJson((item as Map).cast<String, dynamic>()))
             .toList(),
+        automatic: json['automatic'] == true,
         imageBase64: json['imageBase64'] as String?,
       );
 }

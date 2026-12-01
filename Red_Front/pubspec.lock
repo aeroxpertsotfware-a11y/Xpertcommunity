@@ -629,6 +629,14 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  solar_icons_flutter:
+    dependency: "direct main"
+    description:
+      name: solar_icons_flutter
+      sha256: de137bef4a89746ef7cd6a653fa3149e89882ac4b4ec3e4b0936a6a6ef92fe77
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.0.0"
   source_span:
     dependency: transitive
     description:
