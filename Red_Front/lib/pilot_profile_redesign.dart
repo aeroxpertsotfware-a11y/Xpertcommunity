@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:firebase_auth/firebase_auth.dart';
+import 'app_session.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -16,6 +16,7 @@ import 'package:video_player/video_player.dart';
 
 import 'app_feedback.dart';
 import 'drone_hangar_page.dart';
+import 'subscription_card.dart';
 
 const _api = String.fromEnvironment('API_BASE_URL',
     defaultValue: 'https://xpertcommunity-production.up.railway.app');
@@ -65,7 +66,7 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
   }
 
   Future<void> _initializeIdentity() async {
-    final authenticatedId = FirebaseAuth.instance.currentUser?.uid;
+    final authenticatedId = AppSession.instance.currentUser?.uid;
     final preferences = await SharedPreferences.getInstance();
     var storedId = widget.profileUserId ??
         authenticatedId ??
@@ -252,28 +253,71 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
     if (file == null || !mounted) return;
     final length = await file.length();
     if (!mounted) return;
-    if (length == null || length > 5 * 1024 * 1024) {
-      AppFeedback.show('La imagen no puede superar 5 MB.',
+    if (length == null || length > 10 * 1024 * 1024) {
+      AppFeedback.show('La imagen no puede superar 10 MB.',
           kind: FeedbackKind.warning);
       return;
     }
     setState(() => uploading = type);
     try {
       final extension = (file.extension ?? 'jpg').toLowerCase();
-      final subtype = extension == 'jpg' ? 'jpeg' : extension;
+      final mimeTypes = {
+        'jpg': MediaType('image', 'jpeg'),
+        'jpeg': MediaType('image', 'jpeg'),
+        'png': MediaType('image', 'png'),
+        'webp': MediaType('image', 'webp'),
+        'heic': MediaType('image', 'heic'),
+        'heif': MediaType('image', 'heif'),
+      };
+      final contentType = mimeTypes[extension];
+      if (contentType == null) {
+        AppFeedback.show(
+          'Selecciona una imagen JPG, PNG, WEBP, HEIC o HEIF.',
+          kind: FeedbackKind.warning,
+        );
+        return;
+      }
+      final bytes = await file.readAsBytes();
+      final token = await AppSession.instance.currentUser?.getIdToken();
       final request = http.MultipartRequest(
           'POST', Uri.parse('$_api/api/profiles/$currentUserId/images/$type'));
-      request.files.add(http.MultipartFile.fromBytes(
-          'image', await file.readAsBytes(),
-          filename: file.name, contentType: MediaType('image', subtype)));
+      if (token != null && token.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer $token';
+      }
+      request.files.add(http.MultipartFile.fromBytes('image', bytes,
+          filename: file.name, contentType: contentType));
       final response =
-          await request.send().timeout(const Duration(seconds: 25));
-      if (response.statusCode != 201) throw Exception();
+          await request.send().timeout(const Duration(seconds: 60));
+      if (response.statusCode != 201) {
+        final body = await response.stream.bytesToString();
+        if (response.statusCode == 401) {
+          await AppSession.instance.signOut();
+          throw Exception(
+              'Tu sesiÃ³n venciÃ³. Inicia sesiÃ³n nuevamente para guardar la foto.');
+        }
+        var message = 'No fue posible guardar la imagen.';
+        try {
+          final decoded = jsonDecode(body) as Map<String, dynamic>;
+          message = decoded['message']?.toString() ?? message;
+        } catch (_) {}
+        throw Exception(message);
+      }
+      if (mounted) {
+        setState(() {
+          if (type == 'avatar') {
+            _avatarBytes = bytes;
+          } else if (type == 'cover') {
+            _coverBytes = bytes;
+          }
+        });
+      }
       await _load();
       AppFeedback.success(
           type == 'story' ? 'Historia guardada.' : 'Foto actualizada.');
-    } catch (_) {
-      AppFeedback.error('No fue posible guardar la imagen.');
+    } catch (error) {
+      final detail = error.toString().replaceFirst('Exception: ', '');
+      AppFeedback.error(
+          detail.isEmpty ? 'No fue posible guardar la imagen.' : detail);
     } finally {
       if (mounted) setState(() => uploading = null);
     }
@@ -344,7 +388,7 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
 
   Future<void> _openStory() async {
     final ownerId = userId;
-    final viewerId = FirebaseAuth.instance.currentUser?.uid;
+    final viewerId = AppSession.instance.currentUser?.uid;
     final story = profile['story'] as Map<String, dynamic>?;
     if (ownerId == null || viewerId == null || story == null) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -420,7 +464,7 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
   }
 
   Future<void> _likeProfilePost(String postId) async {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    final currentUserId = AppSession.instance.currentUser?.uid;
     if (currentUserId == null) return;
     await http.post(
       Uri.parse('$_api/api/profiles/posts/$postId/like'),
@@ -431,7 +475,7 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
   }
 
   Future<void> _commentProfilePost(String postId) async {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    final currentUserId = AppSession.instance.currentUser?.uid;
     if (currentUserId == null) return;
     final controller = TextEditingController();
     final content = await showModalBottomSheet<String>(
@@ -467,7 +511,7 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
   }
 
   Future<void> _repostProfilePost(String postId) async {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    final currentUserId = AppSession.instance.currentUser?.uid;
     if (currentUserId == null) return;
     await http.post(
       Uri.parse('$_api/api/profiles/posts/$postId/repost'),
@@ -479,7 +523,7 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
   }
 
   Future<void> _deleteProfilePost(String postId) async {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    final currentUserId = AppSession.instance.currentUser?.uid;
     if (currentUserId == null || !_isOwnProfile) return;
 
     final confirmed = await AppFeedback.confirmDelete(
@@ -542,7 +586,7 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
   }
 
   Future<void> _openHangar() async {
-    final currentUserId = FirebaseAuth.instance.currentUser?.uid;
+    final currentUserId = AppSession.instance.currentUser?.uid;
     if (currentUserId == null || !_isOwnProfile) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -617,6 +661,7 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
   ImageProvider<Object>? _profileImage(String type) {
     final bytes = type == 'avatar' ? _avatarBytes : _coverBytes;
     if (bytes != null) return MemoryImage(bytes);
+    if (type == 'cover') return null;
     return _hasImage(type) ? NetworkImage(_imageUrl(type)) : null;
   }
 
@@ -688,6 +733,8 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
                           ),
                         ]),
                         if (_isOwnProfile) ...[
+                          const SizedBox(height: 14),
+                          const SubscriptionCard(),
                           const SizedBox(height: 14),
                           _hangarCard(),
                         ],
@@ -925,22 +972,17 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
   Widget _header() => SizedBox(
         height: 350,
         child: Stack(children: [
-          GestureDetector(
-              onTap: () => _uploadImage('cover'),
-              child: Container(
-                height: 205,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Color(0xFF525458), Color(0xFFC9CACE)],
-                  ),
-                  image: _hasImage('cover')
-                      ? DecorationImage(
-                          image: _profileImage('cover')!, fit: BoxFit.cover)
-                      : null,
-                ),
-              )),
+          Container(
+            height: 205,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              image: DecorationImage(
+                image: AssetImage('assets/images/Perfil AeroXpert.png'),
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+              ),
+            ),
+          ),
           Positioned(
             top: 38,
             left: 10,
@@ -962,13 +1004,6 @@ class _PilotProfileRedesignPageState extends State<PilotProfileRedesignPage> {
                       color: Colors.white, size: 28)),
             ]),
           ),
-          Positioned(
-              top: 142,
-              right: 22,
-              child: IconButton(
-                  onPressed: () => _uploadImage('cover'),
-                  icon: const Icon(PhosphorIconsRegular.camera,
-                      color: Colors.white, size: 28))),
           Positioned(
             top: 178,
             left: 0,

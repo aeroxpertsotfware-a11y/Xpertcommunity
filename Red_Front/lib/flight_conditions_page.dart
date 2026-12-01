@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:firebase_auth/firebase_auth.dart';
+import 'app_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
@@ -203,7 +203,7 @@ class _FlightConditionsPageState extends State<FlightConditionsPage> {
   }
 
   Future<void> _loadAvatar() async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = AppSession.instance.currentUser;
     if (user == null) return;
     try {
       final response = await http.get(
@@ -458,7 +458,8 @@ class _WeatherSnapshot {
           : '${latitude.toStringAsFixed(4)}, ${longitude.toStringAsFixed(4)}',
       forecast: forecast,
       geomagnetic: _GeomagneticSnapshot.fromJson(json['geomagnetic']),
-      pressure: _weatherNumber(current['airPressure']?['meanSeaLevelMillibars']),
+      pressure:
+          _weatherNumber(current['airPressure']?['meanSeaLevelMillibars']),
       cloudCover: _weatherNumber(current['cloudCover']),
       dewPoint: _weatherNumber(current['dewPoint']),
       uvIndex: _weatherNumber(current['uvIndex']),
@@ -600,7 +601,12 @@ class _WeatherHero extends StatelessWidget {
             const SizedBox(height: 12),
             _TemperatureCard(weather: weather),
             const SizedBox(height: 12),
-            _ConditionsWindCard(weather: weather),
+            ConditionsWindCard(
+              windSpeed: weather?.windSpeed,
+              windGust: weather?.windGust,
+              windDirection: weather?.windDirection,
+              visibilityKm: weather?.visibilityKm,
+            ),
             const SizedBox(height: 12),
             _GnssCard(data: deviceData),
             const SizedBox(height: 12),
@@ -743,8 +749,7 @@ class _TemperatureCard extends StatelessWidget {
                   weather == null
                       ? 'Sensación --°'
                       : 'Sensación ${weather!.feelsLike.round()}°  ·  Humedad ${weather!.humidity.round()}%',
-                  style: const TextStyle(
-                      color: Color(0xFF858883), fontSize: 6),
+                  style: const TextStyle(color: Color(0xFF858883), fontSize: 6),
                 ),
               ),
             ]),
@@ -760,17 +765,17 @@ class _WeatherTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          decoration: BoxDecoration(
-            color: selected ? AirspaceTheme.lime : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Text(label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  color: selected ? Colors.black : const Color(0xFF9A9C98),
-                  fontSize: 7)),
-        );
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected ? AirspaceTheme.lime : Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                color: selected ? Colors.black : const Color(0xFF9A9C98),
+                fontSize: 7)),
+      );
 }
 
 class _TemperaturePainter extends CustomPainter {
@@ -831,10 +836,19 @@ class _TemperaturePainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _ConditionsWindCard extends StatelessWidget {
-  const _ConditionsWindCard({required this.weather});
+class ConditionsWindCard extends StatelessWidget {
+  const ConditionsWindCard({
+    super.key,
+    required this.windSpeed,
+    required this.windGust,
+    required this.windDirection,
+    required this.visibilityKm,
+  });
 
-  final _WeatherSnapshot? weather;
+  final double? windSpeed;
+  final double? windGust;
+  final double? windDirection;
+  final double? visibilityKm;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -860,8 +874,9 @@ class _ConditionsWindCard extends StatelessWidget {
           ]),
           const SizedBox(height: 5),
           Expanded(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              _WindScale(speed: weather?.windSpeed ?? 0),
+            child:
+                Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              _WindScale(speed: windSpeed ?? 0),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
@@ -879,12 +894,15 @@ class _ConditionsWindCard extends StatelessWidget {
                     Row(children: [
                       _WindMetric(
                           label: 'Ráfagas',
-                          value: '${weather?.windGust.round() ?? 0} km/h'),
+                          value: windGust == null
+                              ? '--'
+                              : '${windGust!.round()} km/h'),
                       const SizedBox(width: 16),
                       _WindMetric(
                           label: 'Visibilidad',
-                          value:
-                              '${weather?.visibilityKm.toStringAsFixed(1) ?? '--'} km'),
+                          value: visibilityKm == null
+                              ? '--'
+                              : '${visibilityKm!.toStringAsFixed(1)} km'),
                     ]),
                   ],
                 ),
@@ -893,13 +911,76 @@ class _ConditionsWindCard extends StatelessWidget {
                 width: 105,
                 child: Center(
                     child: _CompassDial(
-                      speed: weather?.windSpeed ?? 0,
-                      direction: weather?.windDirection ?? 270,
-                    )),
+                  speed: windSpeed ?? 0,
+                  direction: windDirection ?? 270,
+                )),
               ),
             ]),
           ),
         ]),
+      );
+}
+
+class LiveWindConditionsCard extends StatefulWidget {
+  const LiveWindConditionsCard({super.key});
+
+  @override
+  State<LiveWindConditionsCard> createState() => _LiveWindConditionsCardState();
+}
+
+class _LiveWindConditionsCardState extends State<LiveWindConditionsCard> {
+  _WeatherSnapshot? _weather;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return;
+      }
+      final position = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium,
+              timeLimit: Duration(seconds: 8),
+            ),
+          );
+      final uri = Uri.parse('$_conditionsApi/api/weather').replace(
+        queryParameters: {
+          'latitude': '${position.latitude}',
+          'longitude': '${position.longitude}',
+        },
+      );
+      final response = await http.get(uri).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) return;
+      final weather = _WeatherSnapshot.fromJson(
+        (jsonDecode(utf8.decode(response.bodyBytes)) as Map)
+            .cast<String, dynamic>(),
+        latitude: position.latitude,
+        longitude: position.longitude,
+      );
+      if (mounted) setState(() => _weather = weather);
+    } catch (_) {
+      // La tarjeta permanece visible mientras el clima vuelve a responder.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ConditionsWindCard(
+        windSpeed: _weather?.windSpeed,
+        windGust: _weather?.windGust,
+        windDirection: _weather?.windDirection,
+        visibilityKm: _weather?.visibilityKm,
       );
 }
 
@@ -968,8 +1049,7 @@ class _WindMetric extends StatelessWidget {
           Text(label,
               style: const TextStyle(color: Colors.white38, fontSize: 6)),
           const SizedBox(height: 2),
-          Text(value,
-              style: const TextStyle(color: Colors.white, fontSize: 9)),
+          Text(value, style: const TextStyle(color: Colors.white, fontSize: 9)),
         ],
       );
 }
@@ -1027,7 +1107,8 @@ class _GnssCard extends StatelessWidget {
               dark: true),
           _FlightDatum(
               label: 'Precisión horizontal',
-              value: accuracy == null ? '--' : '${accuracy.toStringAsFixed(1)} m',
+              value:
+                  accuracy == null ? '--' : '${accuracy.toStringAsFixed(1)} m',
               dark: true),
         ]),
         const SizedBox(height: 14),
@@ -1042,7 +1123,9 @@ class _GnssCard extends StatelessWidget {
               dark: true),
           _FlightDatum(
               label: 'Velocidad',
-              value: data == null ? '--' : '${data!.speed.toStringAsFixed(1)} km/h',
+              value: data == null
+                  ? '--'
+                  : '${data!.speed.toStringAsFixed(1)} km/h',
               dark: true),
         ]),
       ]),
@@ -1093,9 +1176,8 @@ class _OperationalWeatherCard extends StatelessWidget {
                     : '${weather!.pressure.round()} hPa'),
             _FlightDatum(
                 label: 'Nubosidad',
-                value: weather == null
-                    ? '--'
-                    : '${weather!.cloudCover.round()}%'),
+                value:
+                    weather == null ? '--' : '${weather!.cloudCover.round()}%'),
             _FlightDatum(
                 label: 'Precipitación',
                 value: weather == null
@@ -1106,17 +1188,15 @@ class _OperationalWeatherCard extends StatelessWidget {
           Row(children: [
             _FlightDatum(
                 label: 'Punto de rocío',
-                value: weather == null
-                    ? '--'
-                    : '${weather!.dewPoint.round()}°'),
+                value:
+                    weather == null ? '--' : '${weather!.dewPoint.round()}°'),
             _FlightDatum(
                 label: 'Índice UV',
                 value: weather == null ? '--' : '${weather!.uvIndex.round()}'),
             _FlightDatum(
                 label: 'Humedad',
-                value: weather == null
-                    ? '--'
-                    : '${weather!.humidity.round()}%'),
+                value:
+                    weather == null ? '--' : '${weather!.humidity.round()}%'),
           ]),
         ]),
       );
@@ -1191,7 +1271,8 @@ class _KpIndexCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(14),
             ),
             child: Text(data?.level ?? 'Sin datos',
-                style: const TextStyle(fontSize: 7, fontWeight: FontWeight.w600)),
+                style:
+                    const TextStyle(fontSize: 7, fontWeight: FontWeight.w600)),
           ),
         ]),
         const SizedBox(height: 9),
@@ -1322,8 +1403,8 @@ class _CompassDial extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox.square(
         dimension: 95,
-        child: CustomPaint(
-            painter: _ConditionsCompassPainter(speed, direction)),
+        child:
+            CustomPaint(painter: _ConditionsCompassPainter(speed, direction)),
       );
 }
 
@@ -1388,7 +1469,6 @@ class _ConditionsCompassPainter extends CustomPainter {
     final tailStart = center - vector * 15;
     final tailEnd = center - vector * (radius - 10);
     canvas.drawLine(tailStart, tailEnd, arrowPaint..color = Colors.white54);
-    canvas.drawCircle(center, 2.3, Paint()..color = AirspaceTheme.lime);
     final text = TextPainter(
       text: TextSpan(
         text: '${speed.round()}\n',
@@ -1454,7 +1534,8 @@ class _AirspacePolygonData {
 }
 
 class _AirspacePointData {
-  const _AirspacePointData({required this.id, required this.title, required this.point});
+  const _AirspacePointData(
+      {required this.id, required this.title, required this.point});
   final String id;
   final String title;
   final LatLng point;
@@ -1488,11 +1569,13 @@ class _AirspaceSnapshot {
   factory _AirspaceSnapshot.fromJson(Map<String, dynamic> json) {
     final polygons = <_AirspacePolygonData>[];
     final points = <_AirspacePointData>[];
-    final features = ((json['geojson'] as Map?)?['features'] as List?) ?? const [];
+    final features =
+        ((json['geojson'] as Map?)?['features'] as List?) ?? const [];
     var featureIndex = 0;
     for (final raw in features) {
       final feature = (raw as Map).cast<String, dynamic>();
-      final geometry = (feature['geometry'] as Map? ?? const {}).cast<String, dynamic>();
+      final geometry =
+          (feature['geometry'] as Map? ?? const {}).cast<String, dynamic>();
       final properties =
           (feature['properties'] as Map? ?? const {}).cast<String, dynamic>();
       final title = '${properties['_layerTitle'] ?? 'Capa Aerocivil'}';
@@ -1516,10 +1599,14 @@ class _AirspaceSnapshot {
           }
         }
         for (final ring in rings) {
-          final path = ring.whereType<List>().where((pair) => pair.length >= 2).map(
-                (pair) => LatLng((pair[1] as num).toDouble(),
-                    (pair[0] as num).toDouble()),
-              ).toList();
+          final path = ring
+              .whereType<List>()
+              .where((pair) => pair.length >= 2)
+              .map(
+                (pair) => LatLng(
+                    (pair[1] as num).toDouble(), (pair[0] as num).toDouble()),
+              )
+              .toList();
           if (path.length >= 3) {
             polygons.add(_AirspacePolygonData(
               id: 'polygon-${featureIndex++}',
@@ -1644,8 +1731,8 @@ class _AirspaceCard extends StatelessWidget {
                               fontWeight: FontWeight.w600)),
                       SizedBox(height: 3),
                       Text('Operación UAS · RAC 100',
-                          style: TextStyle(
-                              color: Color(0xFF42552F), fontSize: 7)),
+                          style:
+                              TextStyle(color: Color(0xFF42552F), fontSize: 7)),
                     ],
                   ),
                 ),
@@ -1672,9 +1759,10 @@ class _AirspaceCard extends StatelessWidget {
             const SizedBox(height: 7),
             Align(
               alignment: Alignment.centerLeft,
-              child: Text(error ?? data?.status ?? 'Consultando capas oficiales…',
-                  style: const TextStyle(
-                      color: Color(0xFF898C87), fontSize: 7)),
+              child: Text(
+                  error ?? data?.status ?? 'Consultando capas oficiales…',
+                  style:
+                      const TextStyle(color: Color(0xFF898C87), fontSize: 7)),
             ),
             if (data != null && data!.reason.isNotEmpty) ...[
               const SizedBox(height: 4),
@@ -1762,8 +1850,8 @@ class _AirspaceCard extends StatelessWidget {
                         style: TextStyle(
                             fontSize: 11, fontWeight: FontWeight.w600)),
                     Text('Copiar enlace de consulta de Aerocivil',
-                        style: TextStyle(
-                            color: Color(0xFF858984), fontSize: 7)),
+                        style:
+                            TextStyle(color: Color(0xFF858984), fontSize: 7)),
                   ],
                 ),
               ),
@@ -1774,7 +1862,8 @@ class _AirspaceCard extends StatelessWidget {
         ),
         if (error != null) ...[
           const SizedBox(height: 8),
-          TextButton(onPressed: onRetry, child: const Text('Reintentar consulta')),
+          TextButton(
+              onPressed: onRetry, child: const Text('Reintentar consulta')),
         ],
         const SizedBox(height: 11),
         _ProximityMap(
@@ -1930,7 +2019,8 @@ class _MapLegendDot extends StatelessWidget {
   final Color color;
   final String label;
   @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+  Widget build(BuildContext context) =>
+      Row(mainAxisSize: MainAxisSize.min, children: [
         Container(
           width: 7,
           height: 7,
@@ -1962,10 +2052,10 @@ class _RestrictionList extends StatelessWidget {
                   const Icon(PhosphorIconsRegular.warning,
                       size: 12, color: Color(0xFFE54444)),
                   const SizedBox(width: 6),
-                  Expanded(child: Text(item, style: const TextStyle(fontSize: 8))),
+                  Expanded(
+                      child: Text(item, style: const TextStyle(fontSize: 8))),
                 ]),
               )),
         ]),
       );
 }
-

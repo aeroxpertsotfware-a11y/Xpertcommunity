@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'app_session.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:phosphor_icons/phosphor_icons.dart';
@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 
 import 'app_feedback.dart';
 import 'airspace_theme.dart';
+import 'normalized_drone_image.dart';
 
 const _hangarApi = String.fromEnvironment(
   'API_BASE_URL',
@@ -113,7 +114,7 @@ class _DroneHangarPageState extends State<DroneHangarPage> {
   }
 
   Future<Map<String, String>> _authHeaders({bool json = false}) async {
-    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    final token = await AppSession.instance.currentUser?.getIdToken();
     if (token == null || token.isEmpty) throw Exception('Debes iniciar sesión');
     return {
       'Authorization': 'Bearer $token',
@@ -672,12 +673,17 @@ class _FleetCardImage extends StatelessWidget {
       width: double.infinity,
       height: height,
       child: bytes == null
-          ? Image.asset(assetImage, fit: BoxFit.contain)
+          ? NormalizedDroneAsset(
+              assetPath: assetImage,
+              height: height,
+            )
           : Image.memory(
               bytes,
               fit: BoxFit.contain,
-              errorBuilder: (_, __, ___) =>
-                  Image.asset(assetImage, fit: BoxFit.contain),
+              errorBuilder: (_, __, ___) => NormalizedDroneAsset(
+                assetPath: assetImage,
+                height: height,
+              ),
             ),
     );
   }

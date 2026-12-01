@@ -1,9 +1,6 @@
 import 'dart:convert';
 
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solar_icons_flutter/solar_icons_flutter.dart';
@@ -11,6 +8,7 @@ import 'package:toastification/toastification.dart';
 
 import 'airspace_theme.dart';
 import 'app_feedback.dart';
+import 'app_session.dart';
 import 'independent_pilot_home.dart';
 
 const accent = Color(0xFFC6FF13);
@@ -20,24 +18,53 @@ final registrationFlow = ValueNotifier<bool>(false);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp();
+  final initialization = _initializeApplication();
+  runApp(ToastificationWrapper(
+      child: XpertCommunityApp(initialization: initialization)));
+}
+
+Future<void> _initializeApplication() async {
+  await AppSession.instance.initialize();
   final preferences = await SharedPreferences.getInstance();
   if (!(preferences.getBool('keep_session') ?? true)) {
-    await FirebaseAuth.instance.signOut();
+    await AppSession.instance.signOut();
   }
-  await GoogleSignIn.instance.initialize();
-  runApp(const ToastificationWrapper(child: XpertCommunityApp()));
 }
 
 class XpertCommunityApp extends StatelessWidget {
-  const XpertCommunityApp({super.key, this.testHome});
+  const XpertCommunityApp({super.key, this.testHome, this.initialization});
   final Widget? testHome;
+  final Future<void>? initialization;
   @override
   Widget build(BuildContext context) => MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Xpert Community',
       theme: AirspaceTheme.data(),
-      home: testHome ?? const _AuthGate());
+      home: testHome ?? _StartupGate(initialization: initialization));
+}
+
+class _StartupGate extends StatelessWidget {
+  const _StartupGate({required this.initialization});
+
+  final Future<void>? initialization;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<void>(
+      future: initialization,
+      builder: (_, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Scaffold(
+              backgroundColor: Colors.white,
+              body: Center(
+                  child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 42),
+                      child: Image(
+                          image: AssetImage('assets/images/AeroXper.png.png'),
+                          width: 320,
+                          fit: BoxFit.contain))));
+        }
+        return const _AuthGate();
+      });
 }
 
 class _AuthGate extends StatelessWidget {
@@ -45,8 +72,8 @@ class _AuthGate extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
       valueListenable: registrationFlow,
-      builder: (_, registering, __) => StreamBuilder<User?>(
-          stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (_, registering, __) => StreamBuilder<AppSessionUser?>(
+          stream: AppSession.instance.authStateChanges(),
           builder: (_, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Scaffold(
@@ -90,9 +117,9 @@ class _LoginPageState extends State<LoginPage> {
     try {
       final preferences = await SharedPreferences.getInstance();
       await preferences.setBool('keep_session', rememberMe);
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
+      await AppSession.instance.signInWithEmailAndPassword(
           email: email.text.trim(), password: password.text);
-    } on FirebaseAuthException catch (e) {
+    } on SessionException catch (e) {
       AppFeedback.error(authMessage(e.code),
           title: 'No pudimos iniciar sesión');
     } finally {
@@ -101,18 +128,11 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> resetPassword() async {
-    if (email.text.trim().isEmpty) {
-      AppFeedback.show('Primero escribe tu correo electrónico.',
-          kind: FeedbackKind.warning);
-      return;
-    }
-    try {
-      await FirebaseAuth.instance
-          .sendPasswordResetEmail(email: email.text.trim());
-      AppFeedback.success('Revisa tu correo para cambiar la contraseña.');
-    } on FirebaseAuthException catch (e) {
-      AppFeedback.error(authMessage(e.code));
-    }
+    await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) =>
+            PasswordRecoveryDialog(initialEmail: email.text.trim()));
   }
 
   @override
@@ -224,6 +244,242 @@ class _LoginPageState extends State<LoginPage> {
       ]));
 }
 
+class PasswordRecoveryDialog extends StatefulWidget {
+  const PasswordRecoveryDialog({super.key, required this.initialEmail});
+  final String initialEmail;
+
+  @override
+  State<PasswordRecoveryDialog> createState() => _PasswordRecoveryDialogState();
+}
+
+class _PasswordRecoveryDialogState extends State<PasswordRecoveryDialog> {
+  late final TextEditingController email;
+  final code = TextEditingController();
+  final password = TextEditingController();
+  final confirmation = TextEditingController();
+  int step = 0;
+  bool loading = false, hidden = true, confirmationHidden = true;
+  String resetToken = '';
+
+  @override
+  void initState() {
+    super.initState();
+    email = TextEditingController(text: widget.initialEmail);
+  }
+
+  @override
+  void dispose() {
+    email.dispose();
+    code.dispose();
+    password.dispose();
+    confirmation.dispose();
+    super.dispose();
+  }
+
+  String responseMessage(http.Response response, String fallback) {
+    try {
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      return body['message']?.toString() ?? fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  Future<void> run(Future<void> Function() action) async {
+    if (loading) return;
+    setState(() => loading = true);
+    try {
+      await action();
+    } catch (error) {
+      AppFeedback.error(error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> requestCode() async {
+    final address = email.text.trim();
+    if (address.isEmpty || !address.contains('@')) {
+      AppFeedback.show('Escribe un correo electrónico válido.',
+          kind: FeedbackKind.warning);
+      return;
+    }
+    await run(() async {
+      final response = await http
+          .post(
+            Uri.parse('$apiBaseUrl/api/auth/password/request'),
+            headers: {'content-type': 'application/json'},
+            body: jsonEncode({'email': address}),
+          )
+          .timeout(const Duration(seconds: 20));
+      if (response.statusCode != 202) {
+        throw Exception(
+            responseMessage(response, 'No pudimos enviar el código.'));
+      }
+      if (mounted) setState(() => step = 1);
+      AppFeedback.success('Si el correo está registrado, recibirás un código.');
+    });
+  }
+
+  Future<void> verifyCode() async {
+    if (!RegExp(r'^\d{6}$').hasMatch(code.text.trim())) {
+      AppFeedback.show('El código debe tener 6 dígitos.',
+          kind: FeedbackKind.warning);
+      return;
+    }
+    await run(() async {
+      final response = await http.post(
+        Uri.parse('$apiBaseUrl/api/auth/password/verify'),
+        headers: {'content-type': 'application/json'},
+        body:
+            jsonEncode({'email': email.text.trim(), 'code': code.text.trim()}),
+      );
+      if (response.statusCode != 200) {
+        throw Exception(responseMessage(response, 'El código no es válido.'));
+      }
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      resetToken = body['resetToken']?.toString() ?? '';
+      if (resetToken.isEmpty) throw Exception('No pudimos validar el código.');
+      if (mounted) setState(() => step = 2);
+    });
+  }
+
+  Future<void> changePassword() async {
+    if (password.text.length < 8) {
+      AppFeedback.show('Usa una contraseña de al menos 8 caracteres.',
+          kind: FeedbackKind.warning);
+      return;
+    }
+    if (password.text != confirmation.text) {
+      AppFeedback.show('Las contraseñas no coinciden.',
+          kind: FeedbackKind.warning);
+      return;
+    }
+    await run(() async {
+      final response = await http.post(
+        Uri.parse('$apiBaseUrl/api/auth/password/reset'),
+        headers: {'content-type': 'application/json'},
+        body: jsonEncode({
+          'email': email.text.trim(),
+          'resetToken': resetToken,
+          'password': password.text
+        }),
+      );
+      if (response.statusCode != 204) {
+        throw Exception(
+            responseMessage(response, 'No pudimos cambiar la contraseña.'));
+      }
+      if (mounted) Navigator.of(context).pop();
+      AppFeedback.success('Contraseña actualizada. Ya puedes iniciar sesión.');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final titles = [
+      'Recuperar contraseña',
+      'Verifica tu correo',
+      'Nueva contraseña'
+    ];
+    return Dialog(
+      backgroundColor: const Color(0xFF0C1D2A),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 22),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 430),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                    color: accent.withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(14)),
+                child: SolarDuotoneIcon(SolarIconsBoldDuotone.lockKeyhole,
+                    color: accent, secondaryColor: accent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                  child: Text(titles[step],
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800))),
+              IconButton(
+                  onPressed: loading ? null : () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close, color: Colors.white70)),
+            ]),
+            const SizedBox(height: 12),
+            Text(
+              step == 0
+                  ? 'Te enviaremos un código de 6 dígitos al correo registrado.'
+                  : step == 1
+                      ? 'Escribe el código que enviamos. Vence en 10 minutos.'
+                      : 'Crea una contraseña segura para tu cuenta.',
+              style: const TextStyle(color: Color(0xFFBFC9D5)),
+            ),
+            const SizedBox(height: 20),
+            if (step == 0)
+              AuthField(
+                  controller: email,
+                  hint: 'Correo electrónico',
+                  icon: SolarIconsBoldDuotone.letter,
+                  keyboardType: TextInputType.emailAddress),
+            if (step == 1) ...[
+              AuthField(
+                  controller: code,
+                  hint: 'Código de 6 dígitos',
+                  icon: SolarIconsBoldDuotone.shieldCheck,
+                  keyboardType: TextInputType.number),
+              Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                      onPressed: loading ? null : requestCode,
+                      child: const Text('Reenviar código',
+                          style: TextStyle(color: accent)))),
+            ],
+            if (step == 2) ...[
+              AuthField(
+                  controller: password,
+                  hint: 'Nueva contraseña',
+                  icon: SolarIconsBoldDuotone.lockKeyhole,
+                  obscureText: hidden,
+                  suffix: visibilityButton(
+                      hidden, () => setState(() => hidden = !hidden))),
+              const SizedBox(height: 12),
+              AuthField(
+                  controller: confirmation,
+                  hint: 'Confirmar contraseña',
+                  icon: SolarIconsBoldDuotone.lockKeyhole,
+                  obscureText: confirmationHidden,
+                  suffix: visibilityButton(
+                      confirmationHidden,
+                      () => setState(
+                          () => confirmationHidden = !confirmationHidden))),
+            ],
+            const SizedBox(height: 20),
+            PrimaryButton(
+              label: step == 0
+                  ? 'Enviar código'
+                  : step == 1
+                      ? 'Verificar código'
+                      : 'Cambiar contraseña',
+              loading: loading,
+              onTap: step == 0
+                  ? requestCode
+                  : step == 1
+                      ? verifyCode
+                      : changePassword,
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 class RegisterForm extends StatefulWidget {
   const RegisterForm(
       {super.key, required this.onLogin, required this.onSuccess});
@@ -276,14 +532,14 @@ class _RegisterFormState extends State<RegisterForm> {
     setState(() => loading = true);
     registrationFlow.value = true;
     try {
-      var user = FirebaseAuth.instance.currentUser;
+      var user = AppSession.instance.currentUser;
       if (user == null || user.email != email.text.trim()) {
-        final result = await FirebaseAuth.instance
-            .createUserWithEmailAndPassword(
-                email: email.text.trim(), password: password.text);
+        final result = await AppSession.instance.createUserWithEmailAndPassword(
+            email: email.text.trim(),
+            password: password.text,
+            name: name.text.trim());
         user = result.user;
       }
-      if (user == null) throw const ProfileCreationException();
       await user.updateDisplayName(name.text.trim());
       final token = await user.getIdToken();
       final profileResponse = await http.put(
@@ -310,8 +566,8 @@ class _RegisterFormState extends State<RegisterForm> {
       }
       await user.reload();
       if (mounted) widget.onSuccess(name.text.trim());
-    } on FirebaseAuthException catch (e) {
-      if (FirebaseAuth.instance.currentUser == null) {
+    } on SessionException catch (e) {
+      if (AppSession.instance.currentUser == null) {
         registrationFlow.value = false;
       }
       AppFeedback.error(authMessage(e.code),
@@ -587,7 +843,7 @@ class PrimaryButton extends StatelessWidget {
           : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               Text(label,
                   style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w800)),
+                      fontSize: 16, fontWeight: FontWeight.w600)),
               const SizedBox(width: 16),
               const SolarDuotoneIcon(SolarIconsBoldDuotone.arrowRight,
                   color: Color(0xFF07121C), size: 24)

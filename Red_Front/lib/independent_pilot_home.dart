@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:phosphor_icons/phosphor_icons.dart';
 import 'package:solar_icons_flutter/solar_icons_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_feedback.dart';
+import 'app_session.dart';
 import 'airspace_theme.dart';
 import 'drone_hangar_page.dart';
 import 'flight_logs_page.dart';
@@ -41,7 +41,7 @@ class _IndependentPilotHomePageState extends State<IndependentPilotHomePage> {
   bool _checkingCareer = false;
 
   Future<void> _openHangar() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid = AppSession.instance.currentUser?.uid;
     if (uid == null) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => DroneHangarPage(userId: uid)),
@@ -82,7 +82,7 @@ class _IndependentPilotHomePageState extends State<IndependentPilotHomePage> {
     if (!mounted || _checkingCareer) return;
     _checkingCareer = true;
     try {
-      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      final token = await AppSession.instance.currentUser?.getIdToken();
       final response = await http.get(
         Uri.parse('$_api/api/career/me'),
         headers: {if (token != null) 'Authorization': 'Bearer $token'},
@@ -516,15 +516,33 @@ class _PilotDashboardState extends State<_PilotDashboard> {
   }
 
   Future<Map<String, String>> _headers() async {
-    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    final token = await AppSession.instance.currentUser?.getIdToken();
     return {if (token != null) 'Authorization': 'Bearer $token'};
   }
 
   Future<void> _load({bool synchronizeDji = true}) async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = AppSession.instance.currentUser;
     if (user == null) return;
+    final preferences = await SharedPreferences.getInstance();
+    final profileKey = 'xpert_home_profile_${user.uid}';
+    final flightsKey = 'xpert_flights_${user.uid}';
+    var hydrated = false;
     try {
-      if (mounted) setState(() => _loading = true);
+      final cachedProfile = preferences.getString(profileKey);
+      final cachedFlights = preferences.getString(flightsKey);
+      if (cachedProfile != null && cachedFlights != null) {
+        _applyDashboardData(
+          user,
+          (jsonDecode(cachedProfile) as Map).cast<String, dynamic>(),
+          (jsonDecode(cachedFlights) as Map).cast<String, dynamic>(),
+        );
+        hydrated = true;
+      }
+    } catch (_) {
+      // Una caché dañada se reemplaza con la siguiente respuesta del servidor.
+    }
+    try {
+      if (mounted && !hydrated) setState(() => _loading = true);
       final headers = await _headers();
       final responses = await Future.wait([
         http
@@ -541,6 +559,12 @@ class _PilotDashboardState extends State<_PilotDashboard> {
       final flightPayload = responses[1].statusCode == 200
           ? jsonDecode(responses[1].body) as Map<String, dynamic>
           : <String, dynamic>{};
+      if (responses[0].statusCode == 200) {
+        await preferences.setString(profileKey, jsonEncode(profile));
+      }
+      if (responses[1].statusCode == 200) {
+        await preferences.setString(flightsKey, jsonEncode(flightPayload));
+      }
       final flightLogs = (flightPayload['flights'] as List? ?? const [])
           .map((item) => (item as Map).cast<String, dynamic>())
           .toList();
@@ -616,7 +640,78 @@ class _PilotDashboardState extends State<_PilotDashboard> {
     }
   }
 
-  Future<void> _loadAvatar(User user, Map<String, dynamic> profile) async {
+  void _applyDashboardData(AppSessionUser user, Map<String, dynamic> profile,
+      Map<String, dynamic> flightPayload) {
+    final flightLogs = (flightPayload['flights'] as List? ?? const [])
+        .map((item) => (item as Map).cast<String, dynamic>())
+        .toList();
+    final dronesByIdentity = <String, Map<String, dynamic>>{};
+    for (final log in flightLogs) {
+      final model = '${log['aircraftModel'] ?? ''}'.trim();
+      final serial = '${log['aircraftSerial'] ?? ''}'.trim();
+      final key = serial.isNotEmpty ? serial : model.toLowerCase();
+      if (key.isNotEmpty) dronesByIdentity.putIfAbsent(key, () => log);
+    }
+    final drones = dronesByIdentity.values.toList();
+    final documents = profile['documents'] as Map<String, dynamic>?;
+    if (!mounted) return;
+    setState(() {
+      _name = '${profile['name'] ?? user.displayName ?? 'Piloto'}';
+      _aircraft = drones.length;
+      _flights = flightLogs.length;
+      _hours = flightLogs.fold<double>(0, (total, log) {
+        final verified = log['metadataSource'] == 'flight_log' &&
+            log['metadataValid'] == true;
+        return total +
+            (verified
+                ? ((log['durationSec'] as num?)?.toDouble() ?? 0) / 3600
+                : 0);
+      });
+      _logs = flightLogs.length;
+      _droneNames = drones
+          .map((log) => '${log['aircraftModel'] ?? 'DJI sin identificar'}')
+          .toList();
+      if (flightLogs.isNotEmpty) {
+        final primary = flightLogs.firstWhere(
+          (log) =>
+              log['metadataSource'] == 'flight_log' &&
+              log['metadataValid'] == true,
+          orElse: () => flightLogs.first,
+        );
+        _primaryDrone = '${primary['aircraftModel'] ?? 'Aeronave DJI'}';
+        _primaryModel = '${primary['aircraftSerial'] ?? ''}'.trim();
+        _primaryStatus = 'Sincronizado';
+        _primaryImage = null;
+        _primaryAssetImage = _assetForAircraft(_primaryDrone);
+        _batteryPercent = (primary['batteryPercent'] as num?)?.round();
+        _satellites = (primary['satellites'] as num?)?.round();
+        final verified = primary['metadataSource'] == 'flight_log' &&
+            primary['metadataValid'] == true;
+        _latestDurationSec =
+            verified ? (primary['durationSec'] as num?)?.toDouble() : null;
+      } else {
+        _primaryDrone = 'Sin vuelos DJI';
+        _primaryModel = 'Conecta y sincroniza tu cuenta';
+        _primaryStatus = 'Sin datos';
+        _primaryImage = null;
+        _droneNames = const [];
+        _batteryPercent = null;
+        _satellites = null;
+        _latestDurationSec = null;
+      }
+      final resume = documents?['resume'] != null;
+      final cipu = documents?['cipu'] != null;
+      _verification = resume && cipu
+          ? 'Documentos listos para verificación'
+          : resume || cipu
+              ? 'Verificación en progreso'
+              : 'Perfil incompleto';
+      _loading = false;
+    });
+  }
+
+  Future<void> _loadAvatar(
+      AppSessionUser user, Map<String, dynamic> profile) async {
     if ((profile['images'] as Map?)?['avatar'] == null) return;
     try {
       final response = await http
@@ -661,7 +756,7 @@ class _PilotDashboardState extends State<_PilotDashboard> {
   }
 
   Future<void> _openHangar() async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final uid = AppSession.instance.currentUser?.uid;
     if (uid == null) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => DroneHangarPage(userId: uid)),
@@ -672,15 +767,13 @@ class _PilotDashboardState extends State<_PilotDashboard> {
   Future<void> _logout() async {
     final confirmed = await AppFeedback.confirmDelete(
       context,
-      itemName: 'la sesiÃ³n',
+      itemName: 'la sesión',
     );
     if (!confirmed) return;
-    try {
-      await GoogleSignIn.instance.signOut();
-    } catch (_) {
-      // Firebase debe cerrar la sesiÃ³n aunque la cuenta no use Google.
+    try {} catch (_) {
+      // Firebase debe cerrar la sesión aunque la cuenta no use Google.
     }
-    await FirebaseAuth.instance.signOut();
+    await AppSession.instance.signOut();
   }
 
   @override
@@ -701,7 +794,7 @@ class _PilotDashboardState extends State<_PilotDashboard> {
         satellites: _satellites,
         latestDurationSec: _latestDurationSec,
         avatar: _avatar,
-        avatarUrl: FirebaseAuth.instance.currentUser?.photoURL,
+        avatarUrl: AppSession.instance.currentUser?.photoURL,
         onRefresh: _load,
         onOpenHangar: _openHangar,
         onLogout: _logout,
@@ -735,8 +828,7 @@ class _PilotDashboardState extends State<_PilotDashboard> {
                 IconButton(
                   tooltip: 'Cerrar sesión',
                   onPressed: () async {
-                    await GoogleSignIn.instance.signOut();
-                    await FirebaseAuth.instance.signOut();
+                    await AppSession.instance.signOut();
                   },
                   icon: const Icon(PhosphorIconsRegular.signOut),
                 ),
@@ -1226,7 +1318,7 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
   bool _loading = true;
   String? _uploading;
 
-  String? get _uid => FirebaseAuth.instance.currentUser?.uid;
+  String? get _uid => AppSession.instance.currentUser?.uid;
 
   @override
   void initState() {
@@ -1237,7 +1329,7 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
   Future<void> _load() async {
     if (_uid == null) return;
     try {
-      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      final token = await AppSession.instance.currentUser?.getIdToken();
       final responses = await Future.wait([
         http.get(Uri.parse('$_api/api/profiles/$_uid')),
         http.get(Uri.parse('$_api/api/hangar'), headers: {
@@ -1387,15 +1479,6 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
                 const Text('Tu perfil',
                     style:
                         TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-                const Spacer(),
-                IconButton.filledTonal(
-                  onPressed: _openCareer,
-                  style: IconButton.styleFrom(
-                    backgroundColor: Colors.white.withValues(alpha: .82),
-                    foregroundColor: Colors.black,
-                  ),
-                  icon: const Icon(PhosphorIconsRegular.gear, size: 17),
-                ),
               ]),
             ),
             Container(
@@ -1418,7 +1501,7 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
                   avatar: _avatar,
                   cover: _cover,
                   name: '${_profile['name'] ?? 'Piloto independiente'}',
-                  email: FirebaseAuth.instance.currentUser?.email ?? '',
+                  email: AppSession.instance.currentUser?.email ?? '',
                   uploadingAvatar: _uploading == 'avatar',
                   uploadingCover: _uploading == 'cover',
                   verified: resumeReady && cipuReady,

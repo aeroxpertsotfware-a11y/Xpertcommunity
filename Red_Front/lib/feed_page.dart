@@ -2,11 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:phosphor_icons/phosphor_icons.dart';
@@ -14,6 +12,7 @@ import 'package:solar_icons_flutter/solar_icons_flutter.dart';
 
 import 'pilot_profile_redesign.dart';
 import 'app_feedback.dart';
+import 'app_session.dart';
 import 'notifications_page.dart';
 import 'messages_page.dart';
 
@@ -106,7 +105,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   }
 
   Future<void> _updatePresence(bool isOnline) async {
-    final userId = FirebaseAuth.instance.currentUser?.uid;
+    final userId = AppSession.instance.currentUser?.uid;
     if (userId == null) return;
     try {
       await http
@@ -122,7 +121,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   }
 
   Future<void> _loadStories() async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = AppSession.instance.currentUser;
     if (user == null) return;
     try {
       final responses = await Future.wait([
@@ -150,7 +149,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
       ));
       return;
     }
-    final viewerId = FirebaseAuth.instance.currentUser?.uid;
+    final viewerId = AppSession.instance.currentUser?.uid;
     final ownerId = '${item['userId'] ?? ''}';
     final story = item['story'] as Map<String, dynamic>?;
     if (viewerId == null || ownerId.isEmpty || story == null) return;
@@ -168,7 +167,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   }
 
   Future<void> _loadFeedPosts() async {
-    final userId = FirebaseAuth.instance.currentUser?.uid;
+    final userId = AppSession.instance.currentUser?.uid;
     if (userId == null) return;
     try {
       final response = await http
@@ -183,7 +182,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   }
 
   Future<void> _likePost(String postId) async {
-    final userId = FirebaseAuth.instance.currentUser?.uid;
+    final userId = AppSession.instance.currentUser?.uid;
     final actionKey = 'like:$postId';
     if (userId == null || !_pendingPostActions.add(actionKey)) return;
     _updateFeedPost(postId, (post) {
@@ -209,7 +208,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   }
 
   Future<void> _commentPost(String postId) async {
-    final userId = FirebaseAuth.instance.currentUser?.uid;
+    final userId = AppSession.instance.currentUser?.uid;
     if (userId == null) return;
     await showModalBottomSheet<bool>(
       context: context,
@@ -225,7 +224,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   }
 
   Future<void> _repost(String postId) async {
-    final userId = FirebaseAuth.instance.currentUser?.uid;
+    final userId = AppSession.instance.currentUser?.uid;
     final actionKey = 'repost:$postId';
     if (userId == null || !_pendingPostActions.add(actionKey)) return;
     var wasReposted = false;
@@ -275,13 +274,13 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openNotifications() async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = AppSession.instance.currentUser;
     final profileName = '${_currentProfile?['username'] ?? ''}'.trim();
     final accountName = profileName.isNotEmpty
         ? profileName
         : (user?.displayName?.trim().isNotEmpty == true
             ? user!.displayName!.trim()
-            : (user?.email?.split('@').first ?? 'XpertCommunity'));
+            : (user?.email.split('@').first ?? 'XpertCommunity'));
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => NotificationsPage(accountName: accountName),
@@ -290,13 +289,13 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
   }
 
   Future<void> _openMessages() async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = AppSession.instance.currentUser;
     final username = '${_currentProfile?['username'] ?? ''}'.trim();
     final accountName = username.isNotEmpty
         ? username
         : (user?.displayName?.trim().isNotEmpty == true
             ? user!.displayName!.trim()
-            : (user?.email?.split('@').first ?? 'XpertCommunity'));
+            : (user?.email.split('@').first ?? 'XpertCommunity'));
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MessagesPage(accountName: accountName),
@@ -673,8 +672,7 @@ class _FeedPageState extends State<FeedPage> with WidgetsBindingObserver {
                             if (!confirmed) return;
                             _presenceTimer?.cancel();
                             await _updatePresence(false);
-                            await GoogleSignIn.instance.signOut();
-                            await FirebaseAuth.instance.signOut();
+                            await AppSession.instance.signOut();
                           },
                         ),
                       ),
@@ -749,11 +747,11 @@ class _ComposerPageState extends State<_ComposerPage> {
   }
 
   Future<void> _loadAuthor() async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = AppSession.instance.currentUser;
     if (user == null) return;
     final fallbackName = user.displayName?.trim().isNotEmpty == true
         ? user.displayName!.trim()
-        : (user.email?.split('@').first ?? 'Usuario');
+        : user.email.split('@').first;
     if (mounted && (widget.initialName?.trim().isEmpty ?? true)) {
       setState(() => _displayName = fallbackName);
     }
@@ -787,7 +785,7 @@ class _ComposerPageState extends State<_ComposerPage> {
 
   Future<void> _publish() async {
     final content = _contentController.text.trim();
-    final userId = FirebaseAuth.instance.currentUser?.uid;
+    final userId = AppSession.instance.currentUser?.uid;
     if (content.isEmpty && _postImageBytes == null) {
       AppFeedback.info('Escribe algo o selecciona una imagen.');
       return;
@@ -1502,7 +1500,7 @@ class _CommentsSheetState extends State<_CommentsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final currentUser = FirebaseAuth.instance.currentUser;
+    final currentUser = AppSession.instance.currentUser;
     final currentName = currentUser?.displayName?.trim();
     return PopScope(
       canPop: false,

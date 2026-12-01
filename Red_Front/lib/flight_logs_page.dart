@@ -2,11 +2,12 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:firebase_auth/firebase_auth.dart';
+import 'app_session.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:solar_icons_flutter/solar_icons_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'airspace_theme.dart';
 
@@ -44,10 +45,27 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
   }
 
   Future<void> _load() async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = AppSession.instance.currentUser;
     if (user == null) {
       if (mounted) setState(() => _loading = false);
       return;
+    }
+    final preferences = await SharedPreferences.getInstance();
+    final flightsKey = 'xpert_flights_${user.uid}';
+    final statusKey = 'xpert_dji_status_${user.uid}';
+    try {
+      final cached = preferences.getString(flightsKey);
+      if (cached != null) {
+        _applyFlightsPayload(
+            (jsonDecode(cached) as Map).cast<String, dynamic>());
+      }
+      final cachedStatus = preferences.getString(statusKey);
+      if (cachedStatus != null) {
+        _applyDjiStatus(
+            (jsonDecode(cachedStatus) as Map).cast<String, dynamic>());
+      }
+    } catch (_) {
+      // La siguiente respuesta válida reemplazará una caché dañada.
     }
     try {
       final token = await user.getIdToken();
@@ -64,6 +82,7 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
         if (statusResponse.statusCode == 200) {
           final djiStatus = jsonDecode(utf8.decode(statusResponse.bodyBytes))
               as Map<String, dynamic>;
+          await preferences.setString(statusKey, jsonEncode(djiStatus));
           if (mounted) {
             setState(() {
               _djiConnected = djiStatus['connected'] == true;
@@ -89,6 +108,7 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
       }
       final flightsPayload = jsonDecode(utf8.decode(flightsResponse.bodyBytes))
           as Map<String, dynamic>;
+      await preferences.setString(flightsKey, jsonEncode(flightsPayload));
       final hangar = <String, dynamic>{
         'logs': flightsPayload['flights'] as List? ?? const [],
       };
@@ -170,7 +190,89 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
     }
   }
 
-  Future<void> _loadAvatar(User user) async {
+  void _applyDjiStatus(Map<String, dynamic> status) {
+    if (!mounted) return;
+    setState(() {
+      _djiConnected = status['connected'] == true;
+      _syncing = status['syncing'] == true;
+      _djiAccount = '${status['account'] ?? ''}';
+      _djiError = '${status['error'] ?? ''}';
+      _djiSyncStage = '${status['stage'] ?? ''}';
+      _loading = false;
+    });
+  }
+
+  void _applyFlightsPayload(Map<String, dynamic> flightsPayload) {
+    final entries = <_LogEntry>[];
+    var hours = 0.0;
+    var maxAltitude = 0.0;
+    final logs = flightsPayload['flights'] as List? ?? const [];
+    for (final rawLog in logs) {
+      final log = (rawLog as Map).cast<String, dynamic>();
+      final isDjiCloud = log['source'] == 'dji_cloud';
+      final parsed =
+          log['metadataSource'] == 'flight_log' && log['metadataValid'] == true;
+      final trustMetadata = !isDjiCloud || parsed;
+      final rawDuration =
+          trustMetadata ? (log['durationSec'] as num?)?.toDouble() ?? 0 : 0.0;
+      final duration =
+          rawDuration.isFinite && rawDuration >= 0 && rawDuration <= 86400
+              ? rawDuration
+              : 0.0;
+      final rawAltitude =
+          trustMetadata ? (log['maxAltitudeM'] as num?)?.toDouble() ?? 0 : 0.0;
+      final altitude =
+          rawAltitude.isFinite && rawAltitude >= -1000 && rawAltitude <= 20000
+              ? rawAltitude
+              : 0.0;
+      final route = trustMetadata
+          ? (log['route'] as List? ?? const [])
+              .map((point) => (point as Map).cast<String, dynamic>())
+              .where((point) =>
+                  point['lat'] is num &&
+                  point['lon'] is num &&
+                  (point['lat'] as num).toDouble().abs() <= 90 &&
+                  (point['lon'] as num).toDouble().abs() <= 180)
+              .map((point) => LatLng((point['lat'] as num).toDouble(),
+                  (point['lon'] as num).toDouble()))
+              .toList()
+          : <LatLng>[];
+      final rawDistance =
+          trustMetadata ? (log['distanceM'] as num?)?.toDouble() ?? 0 : 0.0;
+      final distance =
+          rawDistance.isFinite && rawDistance >= 0 && rawDistance <= 2000000
+              ? rawDistance
+              : 0.0;
+      hours += duration / 3600;
+      maxAltitude = math.max(maxAltitude, altitude);
+      entries.add(_LogEntry(
+        name: '${log['name'] ?? 'Log de vuelo'}',
+        drone: _safeDjiText(log['aircraftModel']) ??
+            (isDjiCloud ? 'DJI sin identificar' : 'UAS'),
+        serial: _safeDjiText(log['aircraftSerial'], serial: true) ?? '',
+        date: _flightDate(log['flownAt'], log['addedAt'], log['name']),
+        durationSec: duration,
+        distanceM: distance,
+        maxAltitudeM: altitude,
+        metadataVerified: trustMetadata,
+        metadataMessage: '${log['decodeError'] ?? ''}',
+        route: route,
+      ));
+    }
+    entries.sort((a, b) => b.date.compareTo(a.date));
+    if (!mounted) return;
+    setState(() {
+      _flights = entries.length;
+      _hours = hours;
+      _logs = entries.length;
+      _maxAltitude = maxAltitude;
+      _entries = entries;
+      if (_selectedLogIndex >= entries.length) _selectedLogIndex = 0;
+      _loading = false;
+    });
+  }
+
+  Future<void> _loadAvatar(AppSessionUser user) async {
     try {
       final profile = await http
           .get(Uri.parse('$_logsApi/api/profiles/${user.uid}'))
@@ -191,7 +293,7 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
   }
 
   Future<Map<String, String>> _authHeaders() async {
-    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    final token = await AppSession.instance.currentUser?.getIdToken();
     return {
       if (token != null) 'Authorization': 'Bearer $token',
       'Content-Type': 'application/json'
@@ -199,7 +301,7 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
   }
 
   Future<void> _logout() async {
-    await FirebaseAuth.instance.signOut();
+    await AppSession.instance.signOut();
   }
 
   String _message(http.Response response) {

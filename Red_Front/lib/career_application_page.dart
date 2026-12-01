@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'app_session.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
@@ -39,7 +39,7 @@ class _CareerApplicationPageState extends State<CareerApplicationPage> {
   }
 
   Future<Map<String, String>> _headers({bool json = true}) async {
-    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    final token = await AppSession.instance.currentUser?.getIdToken();
     return {
       if (json) 'Content-Type': 'application/json',
       if (token != null) 'Authorization': 'Bearer $token',
@@ -54,8 +54,8 @@ class _CareerApplicationPageState extends State<CareerApplicationPage> {
       );
       if (response.statusCode != 200) throw Exception();
       final body = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
-      final applications = (body['applications'] as Map? ?? const {})
-          .cast<String, dynamic>();
+      final applications =
+          (body['applications'] as Map? ?? const {}).cast<String, dynamic>();
       if (!mounted) return;
       setState(() {
         _roles = (body['roles'] as List? ?? const [])
@@ -89,9 +89,8 @@ class _CareerApplicationPageState extends State<CareerApplicationPage> {
       ((_application?['documents'] as Map?) ?? const {})
           .cast<String, dynamic>();
 
-  int get _completed => _requirements
-      .where((item) => _documents['${item['id']}'] != null)
-      .length;
+  int get _completed =>
+      _requirements.where((item) => _documents['${item['id']}'] != null).length;
 
   double get _progress =>
       _requirements.isEmpty ? 0 : _completed / _requirements.length;
@@ -115,8 +114,7 @@ class _CareerApplicationPageState extends State<CareerApplicationPage> {
       if (!mounted) return;
       setState(() {
         _role = role;
-        _application =
-            (body['application'] as Map).cast<String, dynamic>();
+        _application = (body['application'] as Map).cast<String, dynamic>();
         _applications = (body['applications'] as Map? ?? _applications)
             .cast<String, dynamic>();
         _showRequirements = true;
@@ -163,8 +161,7 @@ class _CareerApplicationPageState extends State<CareerApplicationPage> {
       }
       if (!mounted) return;
       setState(() {
-        _application =
-            (body['application'] as Map).cast<String, dynamic>();
+        _application = (body['application'] as Map).cast<String, dynamic>();
         _applications = (body['applications'] as Map? ?? _applications)
             .cast<String, dynamic>();
       });
@@ -176,7 +173,8 @@ class _CareerApplicationPageState extends State<CareerApplicationPage> {
     }
   }
 
-  MediaType _contentType(String? extension) => switch (extension?.toLowerCase()) {
+  MediaType _contentType(String? extension) =>
+      switch (extension?.toLowerCase()) {
         'jpg' || 'jpeg' => MediaType('image', 'jpeg'),
         'png' => MediaType('image', 'png'),
         _ => MediaType('application', 'pdf'),
@@ -202,8 +200,7 @@ class _CareerApplicationPageState extends State<CareerApplicationPage> {
       }
       if (!mounted) return;
       setState(() {
-        _application =
-            (body['application'] as Map).cast<String, dynamic>();
+        _application = (body['application'] as Map).cast<String, dynamic>();
         _applications = (body['applications'] as Map? ?? _applications)
             .cast<String, dynamic>();
       });
@@ -485,7 +482,8 @@ class _CareerApplicationPageState extends State<CareerApplicationPage> {
                 ),
               ),
               icon: const Icon(PhosphorIconsRegular.paperPlaneTilt, size: 18),
-              label: Text(_saving ? 'Enviando…' : 'Enviar perfil a verificación'),
+              label:
+                  Text(_saving ? 'Enviando…' : 'Enviar perfil a verificación'),
             ),
         ],
       );
@@ -523,7 +521,8 @@ class _CareerApplicationPageState extends State<CareerApplicationPage> {
           ),
           const SizedBox(width: 11),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('${requirement['title']}',
                   style: const TextStyle(
                       fontSize: 11, fontWeight: FontWeight.w600)),

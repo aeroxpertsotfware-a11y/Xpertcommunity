@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:phosphor_icons/phosphor_icons.dart';
 
 import 'airspace_theme.dart';
+import 'flight_conditions_page.dart';
+import 'normalized_drone_image.dart';
 
 class PreflightSummary extends StatelessWidget {
   const PreflightSummary({
@@ -123,7 +125,7 @@ class PreflightSummary extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               Container(
-                height: 392,
+                height: 365,
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
                 decoration: BoxDecoration(
                   gradient: const LinearGradient(
@@ -245,8 +247,10 @@ class PreflightSummary extends StatelessWidget {
                     Expanded(
                       child: Center(
                         child: primaryImage == null
-                            ? Image.asset(primaryAssetImage,
-                                fit: BoxFit.contain, width: 300)
+                            ? NormalizedDroneAsset(
+                                assetPath: primaryAssetImage,
+                                width: 300,
+                              )
                             : Image.memory(primaryImage!,
                                 fit: BoxFit.contain, width: 300),
                       ),
@@ -260,61 +264,184 @@ class PreflightSummary extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              InkWell(
-                onTap: onOpenHangar,
-                borderRadius: BorderRadius.circular(25),
-                child: Container(
-                  padding: const EdgeInsets.all(15),
-                  decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(25)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: const LinearProgressIndicator(
-                            value: .8,
-                            minHeight: 5,
-                            backgroundColor: Color(0xFFE6E8E5),
-                            valueColor:
-                                AlwaysStoppedAnimation(AirspaceTheme.lime)),
-                      ),
-                      const SizedBox(height: 10),
-                      const Text('Checklist de pre-vuelo',
-                          style: TextStyle(
-                              fontSize: 10, color: AirspaceTheme.muted)),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          const Text('Antes de despegar',
-                              style: TextStyle(fontSize: 19)),
-                          const SizedBox(width: 9),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                                color: AirspaceTheme.lime,
-                                borderRadius: BorderRadius.circular(16)),
-                            child: const Text('4 / 5',
-                                style: TextStyle(fontSize: 10)),
-                          ),
-                          const Spacer(),
-                          const CircleAvatar(
-                              radius: 19,
-                              backgroundColor: Color(0xFFF1F3F0),
-                              child:
-                                  Icon(PhosphorIconsRegular.caretUp, size: 17)),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              const _PreflightChecklistCard(),
               const SizedBox(height: 18),
-              const _WindConditionsCard(),
+              const LiveWindConditionsCard(),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PreflightChecklistCard extends StatefulWidget {
+  const _PreflightChecklistCard();
+
+  @override
+  State<_PreflightChecklistCard> createState() =>
+      _PreflightChecklistCardState();
+}
+
+class _PreflightChecklistCardState extends State<_PreflightChecklistCard> {
+  static const _steps = [
+    ('Aeronave y hélices', 'Sin daños, fisuras ni piezas sueltas.'),
+    ('Baterías', 'Carga suficiente y montaje asegurado.'),
+    ('GPS y brújula', 'Señal estable y sensores sin alertas.'),
+    ('Zona y clima', 'Área despejada, viento y visibilidad seguros.'),
+    ('Control y retorno', 'Enlace verificado y altura RTH configurada.'),
+  ];
+  final List<bool> _completed = List<bool>.filled(_steps.length, false);
+
+  int get _count => _completed.where((value) => value).length;
+
+  Future<void> _openChecklist() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, updateModal) => Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          decoration: const BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                    color: const Color(0xFFD7DBD7),
+                    borderRadius: BorderRadius.circular(4))),
+            const SizedBox(height: 18),
+            Row(children: [
+              const Expanded(
+                  child: Text('Checklist de pre-vuelo',
+                      style: TextStyle(
+                          fontSize: 22, fontWeight: FontWeight.w600))),
+              Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                  decoration: BoxDecoration(
+                      color: AirspaceTheme.lime,
+                      borderRadius: BorderRadius.circular(16)),
+                  child: Text('$_count / ${_steps.length}'))
+            ]),
+            const SizedBox(height: 10),
+            LinearProgressIndicator(
+                value: _count / _steps.length,
+                minHeight: 6,
+                backgroundColor: const Color(0xFFE6E8E5),
+                valueColor: const AlwaysStoppedAnimation(AirspaceTheme.lime)),
+            const SizedBox(height: 14),
+            ...List.generate(
+                _steps.length,
+                (index) => InkWell(
+                      onTap: () {
+                        setState(() => _completed[index] = !_completed[index]);
+                        updateModal(() {});
+                      },
+                      child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Checkbox(
+                                    value: _completed[index],
+                                    onChanged: (value) {
+                                      setState(() =>
+                                          _completed[index] = value ?? false);
+                                      updateModal(() {});
+                                    },
+                                    activeColor: AirspaceTheme.ink,
+                                    checkColor: AirspaceTheme.lime),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      Text('${index + 1}. ${_steps[index].$1}',
+                                          style: const TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600)),
+                                      const SizedBox(height: 3),
+                                      Text(_steps[index].$2,
+                                          style: const TextStyle(
+                                              color: AirspaceTheme.muted,
+                                              fontSize: 11,
+                                              height: 1.35))
+                                    ]))
+                              ])),
+                    )),
+            const SizedBox(height: 8),
+            SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                    onPressed: () => Navigator.pop(sheetContext),
+                    style: FilledButton.styleFrom(
+                        backgroundColor: AirspaceTheme.ink,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size.fromHeight(50)),
+                    child: Text(_count == _steps.length
+                        ? 'Checklist completado'
+                        : 'Guardar progreso'))),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final finished = _count == _steps.length;
+    return InkWell(
+      onTap: _openChecklist,
+      borderRadius: BorderRadius.circular(25),
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+            color: Colors.white, borderRadius: BorderRadius.circular(25)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: _count / _steps.length,
+                minHeight: 5,
+                backgroundColor: const Color(0xFFE6E8E5),
+                valueColor: const AlwaysStoppedAnimation(AirspaceTheme.lime),
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text('Checklist de pre-vuelo',
+                style: TextStyle(fontSize: 10, color: AirspaceTheme.muted)),
+            const SizedBox(height: 2),
+            Row(
+              children: [
+                Text(finished ? 'Listo para despegar' : 'Antes de despegar',
+                    style: const TextStyle(fontSize: 19)),
+                const SizedBox(width: 9),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                      color: AirspaceTheme.lime,
+                      borderRadius: BorderRadius.circular(16)),
+                  child: Text('$_count / ${_steps.length}',
+                      style: const TextStyle(fontSize: 10)),
+                ),
+                const Spacer(),
+                const CircleAvatar(
+                  radius: 19,
+                  backgroundColor: Color(0xFFF1F3F0),
+                  child: Icon(PhosphorIconsRegular.arrowUpRight, size: 17),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
@@ -438,6 +565,7 @@ class _MetricLobe extends StatelessWidget {
       );
 }
 
+// ignore: unused_element
 class _WindConditionsCard extends StatelessWidget {
   const _WindConditionsCard();
 
