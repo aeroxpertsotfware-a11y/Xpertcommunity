@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 
 import 'app_feedback.dart';
 import 'airspace_theme.dart';
+import 'drone_asset_catalog.dart';
 import 'normalized_drone_image.dart';
 
 const _hangarApi = String.fromEnvironment(
@@ -310,10 +311,8 @@ class _DroneHangarPageState extends State<DroneHangarPage> {
 }
 
 String _assetForDrone(_Drone drone) {
-  final value = '${drone.name} ${drone.model}'
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
-      .trim();
+  return droneAssetFor('${drone.name} ${drone.model}');
+  /* Legacy catalog kept out by centralized resolver.
   const matches = <String, String>{
     'phantom3pro': 'assets/dji professional/dji-phantom-3-professional.png',
     'phantom3standard': 'assets/dji professional/dji-phantom-3-standard..png',
@@ -373,7 +372,7 @@ String _assetForDrone(_Drone drone) {
   for (final entry in matches.entries) {
     if (value.contains(entry.key)) return entry.value;
   }
-  return 'assets/images/drone_mavic_3.png';
+  return 'assets/images/drone_mavic_3.png'; */
 }
 
 class _FleetHeaderButton extends StatelessWidget {
@@ -871,12 +870,20 @@ class _DroneImage extends StatelessWidget {
       child: Container(
         width: width,
         height: height,
-        decoration: const BoxDecoration(gradient: AirspaceTheme.skyGradient),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: const Color(0xFF171817),
+          border: Border.all(color: const Color(0xFF292B29)),
+          borderRadius: BorderRadius.circular(17),
+        ),
         child: bytes == null
-            ? const Icon(PhosphorIconsRegular.airplaneTilt,
-                size: 48, color: AirspaceTheme.ink)
+            ? NormalizedDroneAsset(
+                assetPath: droneAssetFor('${drone.name} ${drone.model}'),
+                width: width,
+                height: height,
+              )
             : Image.memory(bytes,
-                fit: BoxFit.cover, filterQuality: FilterQuality.low),
+                fit: BoxFit.contain, filterQuality: FilterQuality.low),
       ),
     );
   }
@@ -895,7 +902,10 @@ class _StatCard extends StatelessWidget {
             border: Border.all(color: const Color(0xFF34363A))),
         child: Column(children: [
           Text(value,
-              style: const TextStyle(fontSize: 17, color: Colors.white)),
+              style: const TextStyle(
+                  fontSize: 17,
+                  color: AirspaceTheme.lime,
+                  fontWeight: FontWeight.w600)),
           Text(label,
               style: const TextStyle(fontSize: 10, color: Color(0xFF969A9E))),
         ]),

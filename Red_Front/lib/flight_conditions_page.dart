@@ -237,10 +237,7 @@ class _FlightConditionsPageState extends State<FlightConditionsPage> {
           child: LayoutBuilder(
             builder: (context, constraints) => ListView(
               physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.only(
-                top: 10,
-                bottom: MediaQuery.paddingOf(context).bottom + 12,
-              ),
+              padding: const EdgeInsets.only(top: 10),
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -283,10 +280,7 @@ class _FlightConditionsPageState extends State<FlightConditionsPage> {
           child: LayoutBuilder(
             builder: (context, constraints) => ListView(
               physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.only(
-                top: 10,
-                bottom: MediaQuery.paddingOf(context).bottom + 12,
-              ),
+              padding: const EdgeInsets.only(top: 10),
               children: [
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -349,7 +343,9 @@ class _ConditionsHeader extends StatelessWidget {
         CircleAvatar(
           radius: 22,
           backgroundColor: Colors.black,
-          backgroundImage: avatar == null ? null : MemoryImage(avatar!),
+          backgroundImage: avatar == null
+              ? null
+              : ResizeImage(MemoryImage(avatar!), width: 120),
           child: avatar == null
               ? const Icon(PhosphorIconsRegular.user, color: Colors.white)
               : null,
@@ -562,7 +558,12 @@ class _WeatherHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.fromLTRB(14, 25, 14, 18),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          25,
+          14,
+          18 + MediaQuery.paddingOf(context).bottom,
+        ),
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
@@ -1696,7 +1697,12 @@ class _AirspaceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(18, 28, 18, 42),
+      padding: EdgeInsets.fromLTRB(
+        18,
+        28,
+        18,
+        42 + MediaQuery.paddingOf(context).bottom,
+      ),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,

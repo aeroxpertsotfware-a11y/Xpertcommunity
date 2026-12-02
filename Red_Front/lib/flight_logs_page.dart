@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -6,6 +7,7 @@ import 'app_session.dart';
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:http/http.dart' as http;
+import 'package:phosphor_icons/phosphor_icons.dart';
 import 'package:solar_icons_flutter/solar_icons_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -41,6 +43,8 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
   @override
   void initState() {
     super.initState();
+    final user = AppSession.instance.currentUser;
+    if (user != null) _loadAvatar(user);
     _load();
   }
 
@@ -184,7 +188,6 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
         if (_selectedLogIndex >= entries.length) _selectedLogIndex = 0;
         _loading = false;
       });
-      _loadAvatar(user);
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -273,19 +276,21 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
   }
 
   Future<void> _loadAvatar(AppSessionUser user) async {
+    final safeUid = user.uid.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final cache =
+        File('${Directory.systemTemp.path}/xpert_avatar_$safeUid.cache');
     try {
-      final profile = await http
-          .get(Uri.parse('$_logsApi/api/profiles/${user.uid}'))
-          .timeout(const Duration(seconds: 8));
-      if (profile.statusCode != 200) return;
-      final data =
-          jsonDecode(utf8.decode(profile.bodyBytes)) as Map<String, dynamic>;
-      if ((data['images'] as Map?)?['avatar'] == null) return;
+      if (await cache.exists() && mounted) {
+        final bytes = await cache.readAsBytes();
+        if (bytes.isNotEmpty) setState(() => _avatar = bytes);
+      }
       final image = await http
           .get(Uri.parse('$_logsApi/api/profiles/${user.uid}/images/avatar'))
           .timeout(const Duration(seconds: 8));
       if (image.statusCode == 200 && mounted) {
-        setState(() => _avatar = image.bodyBytes);
+        final bytes = image.bodyBytes;
+        setState(() => _avatar = bytes);
+        await cache.writeAsBytes(bytes, flush: true);
       }
     } catch (_) {
       // El avatar es opcional y no debe bloquear el registro de vuelos.
@@ -857,11 +862,11 @@ class _FlightLogsPageState extends State<FlightLogsPage> {
                               letterSpacing: -.7)),
                     ),
                     _HeaderIcon(
-                        icon: SolarIconsBoldDuotone.filter,
+                        icon: PhosphorIconsRegular.funnel,
                         onTap: _showFlightSelector),
                     const SizedBox(width: 8),
                     _HeaderIcon(
-                        icon: SolarIconsBoldDuotone.magnifer,
+                        icon: PhosphorIconsRegular.magnifyingGlass,
                         onTap: _showFlightSelector),
                   ]),
                   const SizedBox(height: 13),
@@ -1130,30 +1135,30 @@ class _Header extends StatelessWidget {
         GestureDetector(
           onTap: () => Navigator.pop(context),
           child: const Row(children: [
-            SolarDuotoneIcon(SolarIconsBoldDuotone.altArrowLeft, size: 17),
+            Icon(PhosphorIconsRegular.caretLeft, size: 17),
             SizedBox(width: 7),
             Text('Logbook',
                 style: TextStyle(fontSize: 23, fontWeight: FontWeight.w600)),
-            SizedBox(width: 7),
-            SolarDuotoneIcon(SolarIconsBoldDuotone.altArrowDown, size: 13),
           ]),
         ),
         const Spacer(),
-        _HeaderIcon(icon: SolarIconsBoldDuotone.bellBing, onTap: () {}),
+        _HeaderIcon(icon: PhosphorIconsRegular.bell, onTap: () {}),
         const SizedBox(width: 9),
         Tooltip(
           message: 'Cerrar sesión',
           child:
-              _HeaderIcon(icon: SolarIconsBoldDuotone.logout, onTap: onLogout),
+              _HeaderIcon(icon: PhosphorIconsRegular.signOut, onTap: onLogout),
         ),
         const SizedBox(width: 9),
         CircleAvatar(
-          radius: 22,
+          radius: 25,
           backgroundColor: Colors.black,
-          backgroundImage: avatar == null ? null : MemoryImage(avatar!),
+          backgroundImage: avatar == null
+              ? null
+              : ResizeImage(MemoryImage(avatar!), width: 120),
           child: avatar == null
-              ? const SolarDuotoneIcon(SolarIconsBoldDuotone.userRounded,
-                  color: AirspaceTheme.lime)
+              ? const Icon(PhosphorIconsRegular.user,
+                  color: Colors.white, size: 22)
               : null,
         ),
       ]);
@@ -1161,7 +1166,7 @@ class _Header extends StatelessWidget {
 
 class _HeaderIcon extends StatelessWidget {
   const _HeaderIcon({required this.icon, required this.onTap});
-  final SolarDuotoneIconData icon;
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
@@ -1172,12 +1177,9 @@ class _HeaderIcon extends StatelessWidget {
           onTap: onTap,
           customBorder: const CircleBorder(),
           child: SizedBox(
-              width: 43,
-              height: 43,
-              child: SolarDuotoneIcon(icon,
-                  size: 19,
-                  color: AirspaceTheme.lime,
-                  secondaryColor: const Color(0xFF638300))),
+              width: 50,
+              height: 50,
+              child: Icon(icon, size: 22, color: AirspaceTheme.ink)),
         ),
       );
 }

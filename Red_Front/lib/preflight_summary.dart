@@ -108,7 +108,7 @@ class PreflightSummary extends StatelessWidget {
                     radius: 25,
                     backgroundColor: AirspaceTheme.ink,
                     backgroundImage: avatar != null
-                        ? MemoryImage(avatar!)
+                        ? ResizeImage(MemoryImage(avatar!), width: 140)
                         : (avatarUrl == null || avatarUrl!.isEmpty
                             ? null
                             : NetworkImage(avatarUrl!)),

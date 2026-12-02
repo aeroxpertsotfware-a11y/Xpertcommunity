@@ -139,7 +139,7 @@ class _LoginPageState extends State<LoginPage> {
   Widget build(BuildContext context) => Scaffold(
       backgroundColor: const Color(0xFF071726),
       body: Stack(fit: StackFit.expand, children: [
-        Image.asset('assets/images/LoginXpert.png',
+        Image.asset('assets/images/LogoX.png',
             fit: BoxFit.cover, alignment: Alignment.topCenter),
         SafeArea(child: LayoutBuilder(builder: (_, constraints) {
           return SingleChildScrollView(

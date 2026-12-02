@@ -10,10 +10,12 @@ dependencies:
   file_picker: ^13.1.0
   flutter:
     sdk: flutter
+  geocoding: ^5.0.1
   geolocator: ^14.0.1
   google_maps_flutter: ^2.19.0
   http: ^1.6.0
   http_parser: ^4.1.2
+  pdf: ^3.13.1
   phosphor_icons: 3.0.1
   shared_preferences: ^2.5.5
   solar_icons_flutter: ^1.0.0
@@ -40,6 +42,7 @@ flutter:
     - assets/dji consumer/drone_air_3s.png
     - assets/images/drone_mavic_3.png
     - assets/images/LoginXpert.png
+    - assets/images/LogoX.png
     - assets/dji consumer/
     - assets/dji professional/
   fonts:

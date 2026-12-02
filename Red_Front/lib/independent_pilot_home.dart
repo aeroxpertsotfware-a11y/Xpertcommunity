@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:geocoding/geocoding.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:phosphor_icons/phosphor_icons.dart';
@@ -14,10 +16,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app_feedback.dart';
 import 'app_session.dart';
 import 'airspace_theme.dart';
+import 'drone_asset_catalog.dart';
 import 'drone_hangar_page.dart';
 import 'flight_logs_page.dart';
 import 'flight_conditions_page.dart';
 import 'preflight_summary.dart';
+import 'professional_logbook_page.dart';
 import 'career_application_page.dart';
 
 const _api = String.fromEnvironment(
@@ -67,7 +71,8 @@ class IndependentPilotHomePage extends StatefulWidget {
 
 class _IndependentPilotHomePageState extends State<IndependentPilotHomePage> {
   int _section = 0;
-  int _dashboardRevision = 0;
+  final GlobalKey<_PilotDashboardState> _dashboardKey =
+      GlobalKey<_PilotDashboardState>();
   bool _checkingCareer = false;
 
   Future<void> _openHangar() async {
@@ -76,14 +81,20 @@ class _IndependentPilotHomePageState extends State<IndependentPilotHomePage> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => DroneHangarPage(userId: uid)),
     );
-    if (mounted) setState(() => _dashboardRevision++);
+    if (mounted) unawaited(_dashboardKey.currentState?._load());
   }
 
   Future<void> _openLogs() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const FlightLogsPage()),
     );
-    if (mounted) setState(() => _dashboardRevision++);
+    if (mounted) unawaited(_dashboardKey.currentState?._load());
+  }
+
+  Future<void> _openLogbook() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ProfessionalLogbookPage()),
+    );
   }
 
   Future<void> _openConditions() async {
@@ -277,7 +288,7 @@ class _IndependentPilotHomePageState extends State<IndependentPilotHomePage> {
         body: IndexedStack(
           index: _section,
           children: [
-            _PilotDashboard(key: ValueKey(_dashboardRevision)),
+            _PilotDashboard(key: _dashboardKey),
             _ProfessionalProfile(onBack: () => setState(() => _section = 0)),
           ],
         ),
@@ -286,7 +297,7 @@ class _IndependentPilotHomePageState extends State<IndependentPilotHomePage> {
           profileActive: _section == 1,
           onProfile: _openProfile,
           onAirspace: _openAirspace,
-          onBitacora: _openHangar,
+          onBitacora: _openLogbook,
           onLogs: _openLogs,
           onUas: _openHangar,
           onConditions: _openConditions,
@@ -390,8 +401,9 @@ class _PilotNavigation extends StatelessWidget {
                   child: SolarDuotoneIcon(
                     SolarIconsBoldDuotone.userCircle,
                     size: 26,
-                    color: AirspaceTheme.lime,
-                    secondaryColor: const Color(0xFF638300),
+                    color: profileActive ? Colors.white : Colors.black,
+                    secondaryColor:
+                        profileActive ? Colors.white70 : Colors.black54,
                   ),
                 ),
               ),
@@ -430,8 +442,8 @@ class _NavDestination extends StatelessWidget {
               children: [
                 SolarDuotoneIcon(icon,
                     size: 22,
-                    color: AirspaceTheme.lime,
-                    secondaryColor: const Color(0xFF638300)),
+                    color: Colors.black,
+                    secondaryColor: Colors.black54),
                 const SizedBox(height: 3),
                 Text(
                   label,
@@ -450,8 +462,8 @@ class _NavDestination extends StatelessWidget {
 }
 
 String _assetForAircraft(String model) {
-  final value =
-      model.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  return droneAssetFor(model);
+  /* Legacy catalog kept out by centralized resolver.
   const assets = <String, String>{
     'phantom3pro': 'assets/dji professional/dji-phantom-3-professional.png',
     'phantom3standard': 'assets/dji professional/dji-phantom-3-standard..png',
@@ -510,7 +522,7 @@ String _assetForAircraft(String model) {
   for (final entry in assets.entries) {
     if (value.contains(entry.key)) return entry.value;
   }
-  return 'assets/images/drone_mavic_3.png';
+  return 'assets/images/drone_mavic_3.png'; */
 }
 
 class _PilotDashboard extends StatefulWidget {
@@ -1349,6 +1361,17 @@ class _ActionCard extends StatelessWidget {
       );
 }
 
+double? _profileWeatherNumber(dynamic value) {
+  if (value is num) return value.toDouble();
+  if (value is Map) {
+    for (final key in const ['degrees', 'value', 'distance', 'speed']) {
+      final number = value[key];
+      if (number is num) return number.toDouble();
+    }
+  }
+  return null;
+}
+
 class _ProfessionalProfile extends StatefulWidget {
   const _ProfessionalProfile({required this.onBack});
 
@@ -1368,6 +1391,11 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
   double _hangarHours = 0;
   bool _loading = true;
   String? _uploading;
+  String _locationLabel = 'Obteniendo ubicación…';
+  double? _localTemperature;
+  double? _localWind;
+  double? _localVisibility;
+  double? _localKp;
 
   String? get _uid => AppSession.instance.currentUser?.uid;
 
@@ -1377,18 +1405,146 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _loadLocation() async {
     final uid = _uid;
     if (uid == null) return;
     final preferences = await SharedPreferences.getInstance();
+    final cacheKey = 'xpert_profile_conditions_$uid';
+    try {
+      final cached = preferences.getString(cacheKey);
+      if (cached != null) {
+        final data = (jsonDecode(cached) as Map).cast<String, dynamic>();
+        if (mounted) {
+          setState(() {
+            _locationLabel = '${data['location'] ?? _locationLabel}';
+            _localTemperature = (data['temperature'] as num?)?.toDouble();
+            _localWind = (data['wind'] as num?)?.toDouble();
+            _localVisibility = (data['visibility'] as num?)?.toDouble();
+            _localKp = (data['kp'] as num?)?.toDouble();
+          });
+        }
+      }
+    } catch (_) {
+      // Una caché inválida se reemplaza con la siguiente lectura del GPS.
+    }
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        if (mounted) setState(() => _locationLabel = 'Activa tu ubicación');
+        return;
+      }
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        if (mounted) setState(() => _locationLabel = 'Ubicación no permitida');
+        return;
+      }
+      final position = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium,
+              timeLimit: Duration(seconds: 10),
+            ),
+          );
+      var label =
+          '${position.latitude.toStringAsFixed(4)}, ${position.longitude.toStringAsFixed(4)}';
+      double? temperature;
+      double? wind;
+      double? visibility;
+      double? kp;
+      try {
+        final places = await Geocoding(locale: const Locale('es', 'CO'))
+            .placemarkFromCoordinates(
+              position.latitude,
+              position.longitude,
+            )
+            .timeout(const Duration(seconds: 8));
+        if (places.isNotEmpty) {
+          final place = places.first;
+          final parts = <String>[
+            place.subLocality ?? '',
+            place.locality ?? '',
+            place.subAdministrativeArea ?? '',
+          ].map((part) => part.trim()).where((part) => part.isNotEmpty).toSet();
+          if (parts.isNotEmpty) label = parts.take(2).join(', ');
+        }
+      } catch (_) {
+        // El nombre entregado por meteorología sigue disponible como respaldo.
+      }
+      try {
+        final uri = Uri.parse('$_api/api/weather').replace(queryParameters: {
+          'latitude': '${position.latitude}',
+          'longitude': '${position.longitude}',
+        });
+        final response =
+            await http.get(uri).timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          final payload = (jsonDecode(utf8.decode(response.bodyBytes)) as Map)
+              .cast<String, dynamic>();
+          final resolved = '${payload['locationLabel'] ?? ''}'.trim();
+          final coordinatesOnly =
+              RegExp(r'^-?\d+[.,]\d+\s*,\s*-?\d+[.,]\d+$').hasMatch(resolved);
+          if (resolved.isNotEmpty &&
+              !coordinatesOnly &&
+              label.contains(RegExp(r'^-?\d'))) {
+            label = resolved;
+          }
+          final current =
+              (payload['current'] as Map? ?? const {}).cast<String, dynamic>();
+          temperature = _profileWeatherNumber(current['temperature']);
+          wind = _profileWeatherNumber(current['wind']?['speed']);
+          visibility = _profileWeatherNumber(current['visibility']);
+          final geomagnetic = payload['geomagnetic'] as Map?;
+          kp = (geomagnetic?['kp'] as num?)?.toDouble();
+        }
+      } catch (_) {
+        // Las coordenadas siguen siendo un respaldo válido sin conexión.
+      }
+      temperature ??= _localTemperature;
+      wind ??= _localWind;
+      visibility ??= _localVisibility;
+      kp ??= _localKp;
+      await preferences.setString(
+        cacheKey,
+        jsonEncode({
+          'location': label,
+          'temperature': temperature,
+          'wind': wind,
+          'visibility': visibility,
+          'kp': kp,
+        }),
+      );
+      if (mounted) {
+        setState(() {
+          _locationLabel = label;
+          _localTemperature = temperature;
+          _localWind = wind;
+          _localVisibility = visibility;
+          _localKp = kp;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _locationLabel = 'Ubicación no disponible');
+    }
+  }
+
+  Future<void> _load() async {
+    final uid = _uid;
+    if (uid == null) return;
+    unawaited(_loadLocation());
+    final preferences = await SharedPreferences.getInstance();
     try {
       final cachedProfile = preferences.getString(_profileCacheKey(uid));
+      final cachedHangar = preferences.getString('xpert_profile_hangar_$uid');
       final cachedImages = await Future.wait([
         _readProfileImageCache(uid, 'avatar'),
         _readProfileImageCache(uid, 'cover'),
       ]);
       if (mounted &&
           (cachedProfile != null ||
+              cachedHangar != null ||
               cachedImages.any((image) => image != null))) {
         setState(() {
           if (cachedProfile != null) {
@@ -1397,6 +1553,12 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
           }
           _avatar = cachedImages[0] ?? _avatar;
           _cover = cachedImages[1] ?? _cover;
+          if (cachedHangar != null) {
+            final hangar =
+                (jsonDecode(cachedHangar) as Map).cast<String, dynamic>();
+            final aircraft = hangar['aircraft'] as List? ?? const [];
+            _applyHangarMetrics(aircraft);
+          }
           _loading = false;
         });
       }
@@ -1439,31 +1601,36 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
       final hangar = responses[1].statusCode == 200
           ? jsonDecode(responses[1].body) as Map<String, dynamic>
           : <String, dynamic>{};
+      if (responses[1].statusCode == 200) {
+        await preferences.setString(
+            'xpert_profile_hangar_$uid', jsonEncode(hangar));
+      }
       final aircraft = hangar['aircraft'] as List? ?? const [];
       if (!mounted) return;
       setState(() {
         _profile = profile;
-        _avatar = avatar;
-        _cover = cover;
-        _hangarDrones = aircraft.length;
-        _hangarFlights = aircraft.fold<int>(
-            0,
-            (sum, item) =>
-                sum + (((item as Map)['flights'] as num?)?.toInt() ?? 0));
-        _hangarHours = aircraft.fold<double>(
-            0,
-            (sum, item) =>
-                sum +
-                (((item as Map)['flightHours'] as num?)?.toDouble() ?? 0));
-        _hangarLogs = aircraft.fold<int>(
-            0,
-            (sum, item) =>
-                sum + (((item as Map)['logs'] as List?)?.length ?? 0));
+        _avatar = avatar ?? _avatar;
+        _cover = cover ?? _cover;
+        _applyHangarMetrics(aircraft);
         _loading = false;
       });
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _applyHangarMetrics(List<dynamic> aircraft) {
+    _hangarDrones = aircraft.length;
+    _hangarFlights = aircraft.fold<int>(
+        0,
+        (sum, item) =>
+            sum + (((item as Map)['flights'] as num?)?.toInt() ?? 0));
+    _hangarHours = aircraft.fold<double>(
+        0,
+        (sum, item) =>
+            sum + (((item as Map)['flightHours'] as num?)?.toDouble() ?? 0));
+    _hangarLogs = aircraft.fold<int>(0,
+        (sum, item) => sum + (((item as Map)['logs'] as List?)?.length ?? 0));
   }
 
   Future<void> _uploadImage(String type) async {
@@ -1725,8 +1892,10 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
                           CircleAvatar(
                             radius: 17,
                             backgroundColor: Colors.black,
-                            backgroundImage:
-                                _avatar == null ? null : MemoryImage(_avatar!),
+                            backgroundImage: _avatar == null
+                                ? null
+                                : ResizeImage(MemoryImage(_avatar!),
+                                    width: 100),
                             child: _avatar == null
                                 ? const Icon(PhosphorIconsRegular.user,
                                     color: Colors.white, size: 15)
@@ -1768,14 +1937,57 @@ class _ProfessionalProfileState extends State<_ProfessionalProfile> {
                             color: AirspaceTheme.lime,
                             borderRadius: BorderRadius.circular(15),
                           ),
-                          child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(PhosphorIconsRegular.mapPin, size: 11),
-                                SizedBox(width: 4),
-                                Text('Encuentra tu zona',
-                                    style: TextStyle(fontSize: 7)),
-                              ]),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Icon(PhosphorIconsRegular.mapPin, size: 11),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                _locationLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 7),
+                              ),
+                            ),
+                          ]),
+                        ),
+                        const SizedBox(height: 9),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF171817),
+                            borderRadius: BorderRadius.circular(15),
+                          ),
+                          child: Row(children: [
+                            _ProfileConditionMetric(
+                              icon: PhosphorIconsRegular.thermometer,
+                              value: _localTemperature == null
+                                  ? '--'
+                                  : '${_localTemperature!.round()}°',
+                              label: 'Temp.',
+                            ),
+                            _ProfileConditionMetric(
+                              icon: PhosphorIconsRegular.wind,
+                              value: _localWind == null
+                                  ? '--'
+                                  : '${_localWind!.toStringAsFixed(1)} km/h',
+                              label: 'Viento',
+                            ),
+                            _ProfileConditionMetric(
+                              icon: PhosphorIconsRegular.eye,
+                              value: _localVisibility == null
+                                  ? '--'
+                                  : '${_localVisibility!.toStringAsFixed(0)} km',
+                              label: 'Visib.',
+                            ),
+                            _ProfileConditionMetric(
+                              icon: PhosphorIconsRegular.waveSine,
+                              value: _localKp == null
+                                  ? '--'
+                                  : _localKp!.toStringAsFixed(1),
+                              label: 'Índice Kp',
+                            ),
+                          ]),
                         ),
                         const SizedBox(height: 8),
                         Text(
@@ -1944,7 +2156,7 @@ class _ProfileHero extends StatelessWidget {
                   image: DecorationImage(
                     image: cover == null
                         ? const AssetImage('assets/images/Perfil AeroXpert.png')
-                        : MemoryImage(cover!),
+                        : ResizeImage(MemoryImage(cover!), width: 900),
                     fit: BoxFit.cover,
                     alignment: Alignment.center,
                   ),
@@ -1963,7 +2175,9 @@ class _ProfileHero extends StatelessWidget {
                 child: CircleAvatar(
                   radius: 38,
                   backgroundColor: AirspaceTheme.ink,
-                  backgroundImage: avatar == null ? null : MemoryImage(avatar!),
+                  backgroundImage: avatar == null
+                      ? null
+                      : ResizeImage(MemoryImage(avatar!), width: 180),
                   child: avatar == null
                       ? const Icon(PhosphorIconsRegular.user,
                           color: Colors.white, size: 28)
@@ -2039,6 +2253,36 @@ class _ProfileMetric extends StatelessWidget {
           const SizedBox(height: 3),
           Text(label,
               style: const TextStyle(fontSize: 10, color: Color(0xFF75797C))),
+        ]),
+      );
+}
+
+class _ProfileConditionMetric extends StatelessWidget {
+  const _ProfileConditionMetric({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+
+  final IconData icon;
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Column(children: [
+          Icon(icon, size: 14, color: AirspaceTheme.lime),
+          const SizedBox(height: 4),
+          Text(value,
+              maxLines: 1,
+              style: const TextStyle(
+                  color: AirspaceTheme.lime,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700)),
+          const SizedBox(height: 2),
+          Text(label,
+              maxLines: 1,
+              style: const TextStyle(color: Colors.white54, fontSize: 6)),
         ]),
       );
 }
