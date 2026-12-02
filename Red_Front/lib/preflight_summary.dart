@@ -89,8 +89,6 @@ class PreflightSummary extends StatelessWidget {
                                 height: 1,
                                 fontStyle: FontStyle.italic,
                                 letterSpacing: -.8)),
-                        SizedBox(width: 8),
-                        Icon(PhosphorIconsRegular.caretDown, size: 16),
                       ],
                     ),
                   ),
